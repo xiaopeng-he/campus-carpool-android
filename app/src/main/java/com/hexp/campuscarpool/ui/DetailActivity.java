@@ -1,0 +1,427 @@
+package com.hexp.campuscarpool.ui;
+
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import com.hexp.campuscarpool.R;
+import com.hexp.campuscarpool.data.Session;
+import com.hexp.campuscarpool.domain.Catalog;
+import com.hexp.campuscarpool.domain.Catalog.Place;
+import com.hexp.campuscarpool.domain.Catalog.Route;
+import com.hexp.campuscarpool.domain.Catalog.Segment;
+import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.RuleViolation;
+import com.hexp.campuscarpool.domain.TripRecords.Application;
+import com.hexp.campuscarpool.domain.TripRecords.Plan;
+import com.hexp.campuscarpool.domain.TripRecords.Ride;
+import com.hexp.campuscarpool.domain.TripRecords.Status;
+import com.hexp.campuscarpool.domain.TripTime;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.function.IntConsumer;
+
+public final class DetailActivity extends BaseActivity {
+    static final String PLACE = "place";
+    static final String ROUTES = "routes";
+    static final String PLAN = "plan";
+    static final String PUBLISH = "publish";
+    static final String RIDE = "ride";
+
+    private String kind;
+    private String placeId;
+    private long recordId;
+    private LinearLayout content;
+    private LinearLayout actions;
+    private int people = 1;
+    private int capacity = 1;
+    private long departure;
+    private String chosenRoute;
+    private String meeting = "";
+    private EditText meetingField;
+    private LinearLayout routeCards;
+    private LinearLayout groupChoices;
+    private LinearLayout capacityChoices;
+
+    static Intent request(Context context, String screen, long id, String placeId) {
+        return new Intent(context, DetailActivity.class).putExtra("screen", screen)
+                .putExtra("id", id).putExtra("placeId", placeId);
+    }
+
+    @Override protected void onCreate(Bundle previous) {
+        super.onCreate(previous);
+        if (!requireSession()) return;
+        kind = getIntent().getStringExtra("screen");
+        if (kind == null) {
+            finish();
+            return;
+        }
+        recordId = getIntent().getLongExtra("id", 0);
+        placeId = getIntent().getStringExtra("placeId");
+        if (previous != null) {
+            people = previous.getInt("people", 1);
+            capacity = previous.getInt("capacity", 1);
+            departure = previous.getLong("departure");
+            chosenRoute = previous.getString("chosenRoute");
+            meeting = previous.getString("meeting", "");
+        }
+
+        setContentView(R.layout.activity_detail);
+        Ui.applyInsets(findViewById(R.id.detail_root));
+        content = findViewById(R.id.detail_content);
+        actions = findViewById(R.id.detail_actions);
+        setupHeader();
+        switch (kind) {
+            case PLACE -> staticPage(this::showPlace);
+            case ROUTES -> staticPage(this::showRoutes);
+            case PUBLISH -> loadPublish();
+            case PLAN, RIDE -> { }
+            default -> finish();
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (content == null || !requireSession()) return;
+        if (PLAN.equals(kind)) loadPlan();
+        if (RIDE.equals(kind)) loadRide();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("people", people);
+        state.putInt("capacity", capacity);
+        state.putLong("departure", departure);
+        state.putString("chosenRoute", chosenRoute);
+        state.putString("meeting", meetingField == null ? meeting : meetingField.getText().toString());
+    }
+
+    private void setupHeader() {
+        String title = switch (kind) {
+            case PLACE -> "地点详情";
+            case ROUTES -> "路线对比";
+            case PLAN -> "计划详情";
+            case PUBLISH -> "发布拼车";
+            case RIDE -> "拼车详情";
+            default -> "校园拼车";
+        };
+        LinearLayout header = findViewById(R.id.detail_header);
+        Button back = Ui.button(this, "‹", false, view -> finish());
+        back.setContentDescription("返回");
+        back.setTextSize(27);
+        back.setMinWidth(Ui.dp(this, 48));
+        Ui.fit(header, back);
+        TextView label = Ui.text(this, title, 21, Ui.INK, true);
+        label.setAccessibilityHeading(true);
+        label.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        Ui.weight(header, label);
+    }
+
+    private void staticPage(Runnable page) {
+        try {
+            page.run();
+        } catch (RuleViolation failure) {
+            pageError(failure.getMessage(), null);
+        }
+    }
+
+    private void reset() {
+        content.removeAllViews();
+        actions.removeAllViews();
+        actions.setVisibility(View.GONE);
+    }
+
+    private void loading() {
+        reset();
+        Ui.caption(content, "正在读取记录…");
+    }
+
+    private void pageError(String message, Runnable retry) {
+        reset();
+        Ui.empty(content, "无法打开页面", message);
+        if (retry != null) footer("重试", view -> retry.run());
+    }
+
+    private Button footer(String label, View.OnClickListener action) {
+        actions.setVisibility(View.VISIBLE);
+        actions.setBackgroundColor(Ui.SURFACE);
+        actions.removeAllViews();
+        Button button = Ui.button(this, label, true, action);
+        button.setId(R.id.detail_action);
+        Ui.add(actions, button, 0);
+        return button;
+    }
+
+    private void showPlace() {
+        Place place = Catalog.place(placeId);
+        Ui.add(content, Cards.titleCard(this, place.category(), place.name(), place.area()), 0);
+        LinearLayout details = Ui.card(this, Ui.SURFACE);
+        Ui.heading(details, "地址");
+        Ui.caption(details, place.address());
+        Ui.space(details, 13);
+        Ui.heading(details, "推荐理由");
+        Ui.caption(details, place.description());
+        Ui.block(content, details);
+        footer("比较交通方案", view -> openPlace(ROUTES, place.id()));
+    }
+
+    private void showRoutes() {
+        Place place = Catalog.place(placeId);
+        List<Route> options = Catalog.getRoutes(placeId);
+        if (chosenRoute == null) chosenRoute = options.get(0).id();
+        if (departure == 0) departure = Ui.defaultTime();
+        Ui.add(content, Cards.titleCard(this, "演示费用", place.name(), "丰台校区出发 · 选一条路线保存计划"), 0);
+
+        LinearLayout controls = Ui.card(this, Ui.SURFACE);
+        Ui.heading(controls, "出行人数");
+        groupChoices = Ui.row(this);
+        groupChoices.setId(R.id.party_count);
+        Ui.add(controls, groupChoices, 8);
+        refreshGroupChoices(options);
+        Ui.space(controls, 10);
+        dateField(controls);
+        Ui.block(content, controls);
+
+        routeCards = Ui.column(this);
+        Ui.add(content, routeCards, 14);
+        drawRoutes(options);
+        Ui.caption(content, "票价、费用与耗时为演示参考。打车段按同车人数分摊。");
+        footer("保存计划", view -> save((Button) view));
+    }
+
+    private void refreshGroupChoices(List<Route> routes) {
+        options(groupChoices, 4, people, selected -> {
+            people = selected;
+            refreshGroupChoices(routes);
+            drawRoutes(routes);
+        });
+    }
+
+    private void options(LinearLayout row, int count, int selected, IntConsumer choose) {
+        row.removeAllViews();
+        for (int value = 1; value <= count; value++) {
+            int chosen = value;
+            Button option = Ui.button(this, value + " 人", value == selected, view -> choose.accept(chosen));
+            option.setSelected(value == selected);
+            Ui.weight(row, option);
+        }
+    }
+
+    private void dateField(LinearLayout parent) {
+        Ui.add(parent, Ui.text(this, "出发时间 · 北京时间", 14, Ui.INK, true), 0);
+        Button date = Ui.button(this, TripTime.display(departure), false, null);
+        date.setId(R.id.date_field);
+        date.setOnClickListener(view -> {
+            Ui.hideKeyboard(this);
+            Ui.pickDateTime(this, departure, selected -> {
+                departure = selected;
+                date.setText(TripTime.display(departure));
+            });
+        });
+        Ui.add(parent, date, 5);
+    }
+
+    private void drawRoutes(List<Route> routes) {
+        routeCards.removeAllViews();
+        Ui.heading(routeCards, "路线方案");
+        for (Route route : routes) {
+            boolean selected = route.id().equals(chosenRoute);
+            LinearLayout card = Cards.listCard(this, route.name(),
+                    selected ? "已选路线" : route.minutes() + " 分钟", selected);
+            Ui.add(card, Ui.text(this, Fare.yuan(route.quote(people)) + "/人", 27, Ui.GREEN, true), 7);
+            Ui.caption(card, "预计 " + route.minutes() + " 分钟");
+            for (Segment segment : route.segments()) {
+                LinearLayout line = Ui.row(this);
+                LinearLayout label = Ui.column(this);
+                Ui.add(label, Ui.text(this, segment.mode() + " · " + segment.minutes() + " 分钟",
+                        14, Ui.INK, true), 0);
+                Ui.caption(label, segment.description());
+                Ui.weight(line, label);
+                Ui.fit(line, Ui.text(this, Fare.yuan(segment.perPerson(people)) + "/人", 14, Ui.INK, false));
+                Ui.add(card, line, 9);
+            }
+            if (!selected) {
+                Ui.block(card, Ui.button(this, "选此路线", false, view -> {
+                    chosenRoute = route.id();
+                    drawRoutes(routes);
+                }));
+            }
+            Ui.block(routeCards, card);
+        }
+    }
+
+    private void save(Button button) {
+        button.setEnabled(false);
+        String route = chosenRoute;
+        int travelCount = people;
+        long time = departure;
+        query(service -> service.savePlan(route, travelCount, time), plan -> {
+            openDetail(PLAN, plan);
+            finish();
+        }, failure -> restore(button, failure));
+    }
+
+    private void loadPlan() {
+        loading();
+        query(service -> service.getMyPlan(recordId), this::showPlan, error -> pageError(error, this::loadPlan));
+    }
+
+    private void showPlan(Plan plan) {
+        reset();
+        Ui.add(content, Cards.titleCard(this, "我的计划", Catalog.place(plan.placeId()).name(),
+                "丰台校区出发 · " + plan.routeName()), 0);
+        LinearLayout details = Ui.card(this, Ui.SURFACE);
+        Ui.heading(details, "行程安排");
+        Ui.caption(details, "出发时间  " + TripTime.display(plan.departureAt()));
+        Ui.caption(details, "出行人数  " + plan.partySize() + " 人");
+        Ui.caption(details, "预计耗时  " + plan.durationMinutes() + " 分钟");
+        Ui.add(details, Ui.text(this, Fare.yuan(plan.quoteCents()) + "/人", 27, Ui.GREEN, true), 12);
+        Ui.caption(details, plan.quoteDetails());
+        Ui.caption(details, "保存时的参考费用");
+        Ui.block(content, details);
+        if (plan.rideId() == 0) {
+            footer("发起拼车", view -> openDetail(PUBLISH, plan.id()));
+        } else {
+            footer("查看已发布的拼车", view -> openDetail(RIDE, plan.rideId()));
+        }
+    }
+
+    private void loadPublish() {
+        loading();
+        query(service -> service.getMyPlan(recordId), plan -> {
+            if (plan.rideId() > 0) {
+                openDetail(RIDE, plan.rideId());
+                finish();
+            } else {
+                showPublish(plan);
+            }
+        }, error -> pageError(error, this::loadPublish));
+    }
+
+    private void showPublish(Plan plan) {
+        reset();
+        if (departure == 0) departure = plan.departureAt();
+        Ui.add(content, Cards.titleCard(this, "从计划发布", Catalog.place(plan.placeId()).name(),
+                "丰台校区出发"), 0);
+        LinearLayout form = Ui.card(this, Ui.SURFACE);
+        dateField(form);
+        meetingField = Ui.field(form, R.id.meeting_point, "集合点", "例如 丰台校区东门",
+                InputType.TYPE_CLASS_TEXT, 60);
+        meetingField.setText(meeting);
+        Ui.add(form, Ui.text(this, "招募人数", 14, Ui.INK, true), 12);
+        capacityChoices = Ui.row(this);
+        Ui.add(form, capacityChoices, 7);
+        refreshCapacity();
+        Ui.caption(form, "填写发起人之外，还能加入几位同学。");
+        Ui.block(content, form);
+        footer("发布拼车", view -> publish((Button) view));
+    }
+
+    private void refreshCapacity() {
+        options(capacityChoices, 3, capacity, selected -> {
+            capacity = selected;
+            refreshCapacity();
+        });
+    }
+
+    private void publish(Button button) {
+        button.setEnabled(false);
+        meeting = meetingField.getText().toString();
+        String location = meeting;
+        int seats = capacity;
+        long time = departure;
+        Ui.hideKeyboard(this);
+        query(service -> service.publishRide(recordId, time, location, seats), ride -> {
+            openDetail(RIDE, ride);
+            finish();
+        }, failure -> restore(button, failure));
+    }
+
+    private void loadRide() {
+        loading();
+        String account = session.active();
+        query(service -> {
+            Ride ride = service.getRide(recordId);
+            boolean own = ride.ownerId().equals(account);
+            return new RidePage(ride, own, own ? null : service.getMyApplication(ride.id()),
+                    own ? service.listRideApplications(ride.id()) : Collections.emptyList());
+        }, this::showRide, error -> pageError(error, this::loadRide));
+    }
+
+    private void showRide(RidePage page) {
+        reset();
+        Ride ride = page.ride();
+        long now = System.currentTimeMillis();
+        boolean upcoming = ride.departureAt() > now;
+        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.place(ride.placeId()).name(),
+                "丰台校区出发 · " + TripTime.display(ride.departureAt())), 0);
+        LinearLayout facts = Ui.card(this, Ui.SURFACE);
+        Ui.heading(facts, "出行信息");
+        Ui.caption(facts, "集合点  " + ride.meetingPoint());
+        Ui.caption(facts, "发起人  " + Session.displayName(ride.ownerId()));
+        Ui.add(facts, Ui.text(this, "剩余 " + ride.remaining() + " 人", 24, Ui.GREEN, true), 12);
+        Ui.caption(facts, "招募 " + ride.capacity() + " 人 · 已确认 " + ride.confirmed() + " 人");
+        Ui.block(content, facts);
+        if (page.own()) {
+            showApplications(page, upcoming);
+        } else if (page.application() != null) {
+            Application application = page.application();
+            String state = application.status().label();
+            String note = switch (application.status()) {
+                case PENDING -> upcoming ? "等待发起人确认，可以在「我的申请」查看进度。"
+                        : "行程已出发，这条申请未获确认。";
+                case CONFIRMED -> "请按约定时间到达集合点。";
+                case NOT_SELECTED -> "本次拼车名额已满。";
+            };
+            Ui.empty(content, state, note);
+        } else if (upcoming && ride.remaining() > 0) {
+            footer("申请拼车", view -> apply((Button) view, ride.id()));
+        }
+    }
+
+    private void showApplications(RidePage page, boolean upcoming) {
+        Ui.space(content, 17);
+        Ui.heading(content, "报名申请");
+        if (page.applications().isEmpty()) {
+            Ui.empty(content, "暂无申请", "其他账号申请后会显示在这里。");
+            return;
+        }
+        for (Application application : page.applications()) {
+            LinearLayout card = Cards.listCard(this, Session.displayName(application.applicantId()),
+                    application.status().label(), application.status() == Status.CONFIRMED);
+            Ui.caption(card, TripTime.display(application.createdAt()));
+            if (upcoming && application.status() == Status.PENDING && page.ride().remaining() > 0) {
+                Ui.block(card, Ui.button(this, "确认申请", true, view ->
+                        confirm((Button) view, application.id())));
+            }
+            Ui.block(content, card);
+        }
+    }
+
+    private void apply(Button button, long rideId) {
+        button.setEnabled(false);
+        query(service -> service.apply(rideId), ignored -> loadRide(), failure -> restore(button, failure));
+    }
+
+    private void confirm(Button button, long applicationId) {
+        button.setEnabled(false);
+        query(service -> {
+            service.confirm(applicationId);
+            return true;
+        }, ignored -> loadRide(), failure -> restore(button, failure));
+    }
+
+    private void restore(Button button, String failure) {
+        button.setEnabled(true);
+        message(failure);
+    }
+
+    private record RidePage(Ride ride, boolean own, Application application, List<Application> applications) {}
+}

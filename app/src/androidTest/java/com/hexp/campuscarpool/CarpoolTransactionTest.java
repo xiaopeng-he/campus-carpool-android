@@ -1,0 +1,100 @@
+package com.hexp.campuscarpool;
+
+import android.content.Context;
+
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.hexp.campuscarpool.data.CarpoolStore;
+import com.hexp.campuscarpool.domain.CarpoolService;
+import com.hexp.campuscarpool.domain.RuleViolation;
+import com.hexp.campuscarpool.domain.TripTime;
+import com.hexp.campuscarpool.domain.TripRecords.Status;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.time.Clock;
+import java.time.LocalDate;
+
+import static org.junit.Assert.*;
+
+public final class CarpoolTransactionTest {
+    private static final String DB = "carpool-transaction-test.db";
+    private final Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+    private final LocalDate departureDate = LocalDate.of(2027, 1, 15);
+    private final long departure = TripTime.instant(departureDate.atTime(14, 0));
+    private final Clock clock = Clock.fixed(departureDate.minusDays(1).atStartOfDay(TripTime.ZONE).toInstant(),
+            TripTime.ZONE);
+    private CarpoolStore store;
+
+    @Before public void start() {
+        context.deleteDatabase(DB);
+        store = new CarpoolStore(context, DB);
+    }
+
+    @After public void end() {
+        store.close();
+        context.deleteDatabase(DB);
+    }
+
+    @Test public void planOwnershipFiltersAndConfirmedStateSurviveDatabaseReopen() {
+        CarpoolService a = as("demo_a");
+        CarpoolService b = as("demo_b");
+        long plan = a.savePlan("west-transfer", 3, departure);
+        assertEquals(1600, a.getMyPlan(plan).quoteCents());
+        assertTrue(b.listMyPlans().isEmpty());
+        assertThrows(RuleViolation.class, () -> b.getMyPlan(plan));
+        assertThrows(RuleViolation.class, () -> b.publishRide(plan, departure, "校门", 1));
+        long ride = a.publishRide(plan, departure, "丰台校区东门", 1);
+        assertThrows(RuleViolation.class, () -> a.publishRide(plan, departure, "校门", 1));
+        assertEquals(ride, b.searchRides("west", departureDate).get(0).id());
+        assertTrue(b.searchRides("west", departureDate.plusDays(1)).isEmpty());
+        assertTrue(b.searchRides("garden", departureDate).isEmpty());
+        assertThrows(RuleViolation.class, () -> a.apply(ride));
+
+        long application = b.apply(ride);
+        assertEquals(1, a.getRide(ride).remaining());
+        assertEquals(Status.PENDING, b.getMyApplication(ride).status());
+        assertThrows(RuleViolation.class, () -> b.apply(ride));
+        assertThrows(RuleViolation.class, () -> b.confirm(application));
+        a.confirm(application);
+        a.confirm(application);
+        store.close();
+        store = new CarpoolStore(context, DB);
+        assertEquals(0, as("demo_a").getRide(ride).remaining());
+        assertEquals(Status.CONFIRMED, as("demo_b").getMyApplication(ride).status());
+        assertEquals(plan, as("demo_a").listMyPlans().get(0).id());
+    }
+
+    @Test public void confirmingLastSeatClosesOtherPendingApplications() {
+        CarpoolService a = as("demo_a");
+        CarpoolService b = as("demo_b");
+        CarpoolService c = as("test_user_c");
+        long ride = a.publishRide(a.savePlan("west-transfer", 1, departure), departure, "校门", 1);
+        long first = b.apply(ride);
+        long second = c.apply(ride);
+        a.confirm(first);
+        assertEquals(Status.NOT_SELECTED, c.getMyApplication(ride).status());
+        assertEquals(0, a.getRide(ride).remaining());
+        assertThrows(RuleViolation.class, () -> a.confirm(second));
+        assertThrows(RuleViolation.class, () -> as("test_user_d").apply(ride));
+    }
+
+    @Test public void expiredRideIsHiddenAndCannotReceiveOrConfirmApplications() {
+        CarpoolService a = as("demo_a");
+        long ride = a.publishRide(a.savePlan("west-transfer", 1, departure), departure, "校门", 2);
+        long pending = as("demo_b").apply(ride);
+        Clock later = Clock.fixed(java.time.Instant.ofEpochMilli(departure), TripTime.ZONE);
+        CarpoolService expiredOwner = new CarpoolService(store, "demo_a", later);
+        CarpoolService expiredApplicant = new CarpoolService(store, "test_user_c", later);
+        assertTrue(expiredApplicant.searchRides(null, null).isEmpty());
+        assertEquals(ride, expiredOwner.listMyRides().get(0).id());
+        assertThrows(RuleViolation.class, () -> expiredApplicant.apply(ride));
+        assertThrows(RuleViolation.class, () -> expiredOwner.confirm(pending));
+    }
+
+    private CarpoolService as(String id) {
+        return new CarpoolService(store, id, clock);
+    }
+}

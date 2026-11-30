@@ -1,0 +1,133 @@
+package com.hexp.campuscarpool.domain;
+
+import com.hexp.campuscarpool.data.CarpoolStore;
+import com.hexp.campuscarpool.domain.TripRecords.Application;
+import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
+import com.hexp.campuscarpool.domain.TripRecords.Plan;
+import com.hexp.campuscarpool.domain.TripRecords.Ride;
+import com.hexp.campuscarpool.domain.TripRecords.Status;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class CarpoolService {
+    private final CarpoolStore store;
+    private final String userId;
+    private final Clock clock;
+
+    public CarpoolService(CarpoolStore store, String userId, Clock clock) {
+        if (userId == null || userId.isEmpty()) throw new RuleViolation("请先登录。");
+        this.store = store;
+        this.userId = userId;
+        this.clock = clock;
+    }
+
+    public long savePlan(String routeId, int partySize, long departureAt) {
+        requireFuture(departureAt);
+        if (partySize < 1 || partySize > 4) throw new RuleViolation("出行人数须为 1 至 4 人。");
+        Catalog.Route route = Catalog.route(routeId);
+        return store.insertPlan(new Plan(0, userId, route.placeId(), route.id(), route.name(), partySize,
+                departureAt, route.minutes(), route.quote(partySize), route.quoteDetails(partySize), 0));
+    }
+
+    public List<Plan> listMyPlans() {
+        return store.plansForUser(userId);
+    }
+
+    public Plan getMyPlan(long planId) {
+        Plan plan = store.planForUser(planId, userId);
+        if (plan == null) throw new RuleViolation("此计划不存在或不属于当前账号。");
+        return plan;
+    }
+
+    public long publishRide(long planId, long departureAt, String meetingPoint, int capacity) {
+        String meeting = meetingPoint == null ? "" : meetingPoint.trim();
+        if (meeting.isEmpty() || meeting.length() > 60) {
+            throw new RuleViolation("请输入 1 至 60 字的集合点。");
+        }
+        if (capacity < 1 || capacity > 3) throw new RuleViolation("招募人数须为 1 至 3 人。");
+        return store.transaction(() -> {
+            requireFuture(departureAt);
+            if (getMyPlan(planId).rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
+            return store.insertRide(planId, departureAt, meeting, capacity);
+        });
+    }
+
+    public List<Ride> searchRides(String placeId, LocalDate date) {
+        Long start = date == null ? null : TripTime.instant(date.atStartOfDay());
+        Long end = date == null ? null : TripTime.instant(date.plusDays(1).atStartOfDay());
+        return store.upcomingRides(clock.millis(), placeId, start, end);
+    }
+
+    public Ride getRide(long rideId) {
+        Ride ride = store.ride(rideId);
+        if (ride == null) throw new RuleViolation("拼车帖子不存在。");
+        return ride;
+    }
+
+    public List<Ride> listMyRides() {
+        return store.ridesForOwner(userId);
+    }
+
+    public Application getMyApplication(long rideId) {
+        return store.applicationForUser(rideId, userId);
+    }
+
+    public List<AppliedRide> listMyApplications() {
+        List<AppliedRide> result = new ArrayList<>();
+        for (Application application : store.applicationsForUser(userId)) {
+            result.add(new AppliedRide(getRide(application.rideId()), application));
+        }
+        return result;
+    }
+
+    public List<Application> listRideApplications(long rideId) {
+        requireOwner(getRide(rideId));
+        return store.applicationsForRide(rideId);
+    }
+
+    public long apply(long rideId) {
+        return store.transaction(() -> {
+            Ride ride = getRide(rideId);
+            if (userId.equals(ride.ownerId())) throw new RuleViolation("你是这条拼车的发起人。");
+            requireUpcoming(ride);
+            if (getMyApplication(rideId) != null) throw new RuleViolation("你已经申请过这条拼车。");
+            requireSeat(ride);
+            return store.insertApplication(rideId, userId, clock.millis());
+        });
+    }
+
+    public void confirm(long applicationId) {
+        store.transaction(() -> {
+            Application application = store.application(applicationId);
+            if (application == null) throw new RuleViolation("报名记录不存在。");
+            Ride ride = getRide(application.rideId());
+            requireOwner(ride);
+            if (application.status() == Status.CONFIRMED) return null;
+            requireUpcoming(ride);
+            if (application.status() != Status.PENDING) throw new RuleViolation("这条申请已结束。");
+            requireSeat(ride);
+            store.confirmApplication(applicationId);
+            if (ride.remaining() == 1) store.closePendingApplications(ride.id());
+            return null;
+        });
+    }
+
+    private void requireFuture(long time) {
+        if (time <= clock.millis()) throw new RuleViolation("请选择未来的出发时间。");
+    }
+
+    private void requireUpcoming(Ride ride) {
+        if (ride.departureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到出发时间。");
+    }
+
+    private void requireOwner(Ride ride) {
+        if (!userId.equals(ride.ownerId())) throw new RuleViolation("只有发起人可以管理这条拼车。");
+    }
+
+    private static void requireSeat(Ride ride) {
+        if (ride.remaining() == 0) throw new RuleViolation("这条拼车已满员。");
+    }
+}

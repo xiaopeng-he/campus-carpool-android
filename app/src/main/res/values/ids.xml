@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="nav_rides" type="id" />
+    <item name="nav_places" type="id" />
+    <item name="nav_account" type="id" />
+    <item name="plan_list" type="id" />
+    <item name="ride_list" type="id" />
+    <item name="application_list" type="id" />
+    <item name="place_filter" type="id" />
+    <item name="date_filter" type="id" />
+    <item name="party_count" type="id" />
+    <item name="meeting_point" type="id" />
+    <item name="date_field" type="id" />
+    <item name="username" type="id" />
+    <item name="password" type="id" />
+    <item name="login_action" type="id" />
+    <item name="detail_action" type="id" />
+</resources>
