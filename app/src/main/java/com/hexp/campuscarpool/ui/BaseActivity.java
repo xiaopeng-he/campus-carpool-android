@@ -2,7 +2,9 @@ package com.hexp.campuscarpool.ui;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.Log;
 
@@ -12,6 +14,7 @@ import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.RuleViolation;
 
 import java.time.Clock;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,6 +25,12 @@ abstract class BaseActivity extends Activity {
     private static final ExecutorService DATABASE = Executors.newSingleThreadExecutor();
     private static CarpoolStore store;
     protected Session session;
+
+    @Override protected void attachBaseContext(Context base) {
+        Configuration chinese = new Configuration(base.getResources().getConfiguration());
+        chinese.setLocale(Locale.SIMPLIFIED_CHINESE);
+        super.attachBaseContext(base.createConfigurationContext(chinese));
+    }
 
     @Override protected void onCreate(Bundle previous) {
         super.onCreate(previous);

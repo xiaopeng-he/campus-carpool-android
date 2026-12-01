@@ -1,5 +1,7 @@
 # 参与开发
 
+第一次加入团队时，先看 [组员协作教程](docs/team-workflow.md)，从克隆和分支开始逐步操作。
+
 ## 获取代码
 
 用 Git 克隆后，在 Android Studio 打开项目根目录。环境和演示账号见 [README](README.md)。

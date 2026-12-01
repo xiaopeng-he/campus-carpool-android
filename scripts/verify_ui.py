@@ -63,6 +63,14 @@ class Device:
     def back(self):
         self.shell("input", "keyevent", "KEYCODE_BACK")
 
+    def back_to_main(self):
+        navigation = PACKAGE + ":id/nav_rides"
+        for _ in range(4):
+            if any(node.get("resource-id") == navigation for node in self.tree().iter("node")):
+                return
+            self.back()
+        self.find(ident=navigation)
+
     def screenshot(self, name):
         if self.screenshots is not None:
             self.screenshots.mkdir(parents=True, exist_ok=True)
@@ -72,6 +80,15 @@ class Device:
         self.tap(f"同学 {account}")
         self.tap(ident=PACKAGE + ":id/login_action")
         self.find(ident=PACKAGE + ":id/nav_rides")
+
+    def open_account_switch(self, account):
+        self.tap(f"同学 {account}", ident=PACKAGE + ":id/account_action")
+
+    def switch_account(self, current, following):
+        self.open_account_switch(current)
+        self.tap("切换账号", ident="android:id/button1")
+        self.find(ident=PACKAGE + ":id/login_action")
+        self.login(following)
 
     def logout(self):
         self.tap(ident=PACKAGE + ":id/nav_account")
@@ -84,6 +101,10 @@ def check_routes(device):
     device.tap("北京西站")
     device.tap("比较交通方案")
     device.expect("¥36.00/人", "¥6.00/人")
+    device.tap(ident=PACKAGE + ":id/date_field")
+    device.tap("确定", ident="android:id/button1")
+    device.find(ident="android:id/hours")
+    device.tap("确定", ident="android:id/button1")
     device.tap("3 人")
     device.expect("¥16.00/人", "¥6.00/人", "公共交通")
     device.screenshot("02-route-comparison")
@@ -101,12 +122,10 @@ def check_carpool(device):
     device.back()
     device.tap("发布拼车", ident=PACKAGE + ":id/detail_action")
     device.expect(meeting_label, "剩余 1 人")
-    for _ in range(3):
-        device.back()
+    device.back_to_main()
     device.tap(ident=PACKAGE + ":id/nav_account")
     device.expect("已发布")
-    device.logout()
-    device.login("B")
+    device.switch_account("A", "B")
 
     device.tap(ident=PACKAGE + ":id/nav_account")
     device.expect("还没有计划")
@@ -114,7 +133,7 @@ def check_carpool(device):
     device.tap(ident=PACKAGE + ":id/place_filter")
     device.tap("北京西站", ident="android:id/text1")
     device.tap(ident=PACKAGE + ":id/date_filter")
-    device.tap(ident="android:id/button1")
+    device.tap("确定", ident="android:id/button1")
     device.tap(meeting_label)
     device.tap("申请拼车")
     device.expect("待确认", "剩余 1 人")
@@ -122,8 +141,7 @@ def check_carpool(device):
     print("PASS publication, filters, plan isolation and pending application", flush=True)
 
     device.back()
-    device.logout()
-    device.login("A")
+    device.switch_account("B", "A")
     device.tap(ident=PACKAGE + ":id/nav_account")
     device.tap("我的发布")
     device.tap(meeting_label)
@@ -131,8 +149,7 @@ def check_carpool(device):
     device.expect("已满", "剩余 0 人", "已确认")
     device.screenshot("04-owner-confirmation")
     device.back()
-    device.logout()
-    device.login("B")
+    device.switch_account("A", "B")
     device.tap(ident=PACKAGE + ":id/nav_account")
     device.tap("我的申请")
     device.expect("已确认", meeting_label)
@@ -175,6 +192,9 @@ def main():
     device.tap(ident=PACKAGE + ":id/login_action")
     device.expect("账号或密码有误，请重新输入。")
     device.login("A")
+    device.expect("从丰台校区出发")
+    device.open_account_switch("A")
+    device.tap("取消", ident="android:id/button2")
     device.expect("从丰台校区出发")
     check_routes(device)
     if args.mode == "full":

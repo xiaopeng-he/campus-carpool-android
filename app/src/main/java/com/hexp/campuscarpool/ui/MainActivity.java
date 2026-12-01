@@ -82,7 +82,25 @@ public final class MainActivity extends BaseActivity {
         TextView brand = Ui.text(this, "校园拼车", 23, Ui.INK, true);
         brand.setAccessibilityHeading(true);
         Ui.weight(header, brand);
-        Ui.fit(header, Ui.button(this, Session.displayName(session.active()), false, view -> select(MINE)));
+        String label = Session.displayName(session.active());
+        Button account = Ui.button(this, label, false, view -> showAccountSwitch());
+        account.setId(R.id.account_action);
+        account.setContentDescription(getString(R.string.switch_account_description, label));
+        Ui.fit(header, account);
+    }
+
+    private void showAccountSwitch() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.switch_account)
+                .setMessage(R.string.switch_account_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.switch_account, (dialog, which) -> signOut())
+                .show();
+    }
+
+    private void signOut() {
+        session.signOut();
+        replaceTask(LoginActivity.class);
     }
 
     private void setupNav() {
@@ -285,10 +303,7 @@ public final class MainActivity extends BaseActivity {
             }
             default -> throw new IllegalStateException("Unknown history " + history);
         }
-        Button logout = Ui.button(this, "退出登录", false, view -> {
-            session.signOut();
-            replaceTask(LoginActivity.class);
-        });
+        Button logout = Ui.button(this, "退出登录", false, view -> signOut());
         Ui.block(content, logout);
     }
 

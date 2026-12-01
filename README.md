@@ -38,7 +38,7 @@ macOS 或 Linux 使用 `./gradlew`。首次构建会下载 Gradle 和项目依�
 | 同学 A | `demo_a` | `campus123` |
 | 同学 B | `demo_b` | `campus123` |
 
-点击登录页的「同学 A」或「同学 B」可自动填入。切换账号时，在「我的」中点击「退出登录」。
+点击登录页的「同学 A」或「同学 B」可自动填入。点击首页右上角的账号，再选择「切换账号」。也可以在「我的」中退出登录。
 
 1. 用同学 A 登录，打开「发现地点 → 北京西站 → 比较交通方案」。将人数从 1 改为 3，观察「地铁 + 打车」从 ¥36.00/人变为 ¥16.00/人，其中地铁仍为 ¥6.00/人。
 2. 保存路线，打开「发起拼车」。保留默认的次日 14:00，填写集合点，招募 1 人并发布。
@@ -65,4 +65,4 @@ macOS 或 Linux 使用 `./gradlew`。首次构建会下载 Gradle 和项目依�
 
 ## 团队协作
 
-用 Issue 记录待办和问题，从最新 `main` 开功能分支或 Fork，完成后向 `main` 提 PR。在 PR 中说明改动、测试结果和数据库影响。 [项目 Issues](https://github.com/xiaopeng-he/campus-carpool-android/issues) · [贡献指南](CONTRIBUTING.md)
+用 Issue 记录待办和问题，从最新 `main` 开功能分支或 Fork，完成后向 `main` 提 PR。在 PR 中说明改动、测试结果和数据库影响。 [项目 Issues](https://github.com/xiaopeng-he/campus-carpool-android/issues) · [组员协作教程](docs/team-workflow.md) · [贡献指南](CONTRIBUTING.md)

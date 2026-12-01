@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="account_action" type="id" />
     <item name="nav_rides" type="id" />
     <item name="nav_places" type="id" />
     <item name="nav_account" type="id" />
