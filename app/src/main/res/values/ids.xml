@@ -16,4 +16,8 @@
     <item name="password" type="id" />
     <item name="login_action" type="id" />
     <item name="detail_action" type="id" />
+    <item name="publish_date" type="id" />
+    <item name="publish_earliest" type="id" />
+    <item name="publish_latest" type="id" />
+    <item name="publish_seats" type="id" />
 </resources>

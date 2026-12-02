@@ -1,6 +1,7 @@
 package com.hexp.campuscarpool.ui;
 
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
@@ -14,6 +15,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
@@ -31,6 +33,7 @@ public final class MainActivity extends BaseActivity {
     private static final int RIDES = 0;
     private static final int PLACES = 1;
     private static final int MINE = 2;
+    private static final int PUBLISH_RIDE = 1;
     private final Button[] navigation = new Button[3];
     private LinearLayout content;
     private ScrollView scroll;
@@ -65,6 +68,16 @@ public final class MainActivity extends BaseActivity {
     @Override protected void onResume() {
         super.onResume();
         if (content != null && requireSession()) render(false);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PUBLISH_RIDE && resultCode == RESULT_OK) {
+            destination = null;
+            date = null;
+            scroll.scrollTo(0, 0);
+            Toast.makeText(this, "拼车已发布", Toast.LENGTH_SHORT).show();
+        }
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -152,11 +165,13 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void rides(int ticket) {
-        Ui.add(content, Cards.titleCard(this, "拼车大厅", "从丰台校区出发", "按目的地和日期查找同行。"), 0);
+        Ui.add(content, Cards.titleCard(this, "拼车大厅", "找同行", "按目的地和日期查找同行。"), 0);
+        Ui.block(content, Ui.button(this, "发布拼车", true, view ->
+                startActivityForResult(new Intent(this, PublishRideActivity.class), PUBLISH_RIDE)));
         LinearLayout filters = Ui.card(this, Ui.SURFACE);
         Ui.heading(filters, "筛选拼车");
         LinearLayout row = Ui.row(this);
-        Button placeButton = Ui.button(this, destination == null ? "全部目的地" : Catalog.place(destination).name(),
+        Button placeButton = Ui.button(this, destination == null ? "全部目的地" : Catalog.ridePlace(destination).name(),
                 false, view -> chooseDestination());
         placeButton.setId(R.id.place_filter);
         Ui.weight(row, placeButton);
@@ -191,7 +206,7 @@ public final class MainActivity extends BaseActivity {
             if (list.isEmpty()) {
                 boolean filtered = selectedPlace != null || selectedDate != null;
                 Ui.empty(result, filtered ? "没有符合条件的拼车" : "还没有拼车",
-                        filtered ? "试试其他目的地或出发日期。" : "选一个地点、保存路线计划，就能发布拼车。");
+                        filtered ? "试试其他目的地或出发日期。" : "发布行程，邀请同学一起出发。");
                 if (!filtered) {
                     Ui.block(result, Ui.button(this, "从地点开始", true, view -> select(PLACES)));
                 }
@@ -202,7 +217,7 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void chooseDestination() {
-        List<Catalog.Place> places = Catalog.places();
+        List<Catalog.Place> places = Catalog.ridePlaces();
         String[] labels = new String[places.size() + 1];
         labels[0] = "全部目的地";
         for (int i = 0; i < places.size(); i++) labels[i + 1] = places.get(i).name();
@@ -288,7 +303,7 @@ public final class MainActivity extends BaseActivity {
             case 1 -> query(service -> service.listMyRides(), rides -> {
                 if (ticket != revision) return;
                 result.removeAllViews();
-                if (rides.isEmpty()) Ui.empty(result, "还没有发布", "在已保存的计划里发起拼车。");
+                if (rides.isEmpty()) Ui.empty(result, "还没有发布", "在拼车大厅发布行程。");
                 for (Ride ride : rides) addRide(result, ride, ride.label(System.currentTimeMillis()));
             }, error -> showError(result, ticket, error));
             case 2 -> {
