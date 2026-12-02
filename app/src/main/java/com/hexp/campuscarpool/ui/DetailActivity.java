@@ -359,9 +359,10 @@ public final class DetailActivity extends BaseActivity {
         reset();
         Ride ride = page.ride();
         long now = System.currentTimeMillis();
-        boolean upcoming = ride.departureAt() > now;
-        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.place(ride.placeId()).name(),
-                "丰台校区出发 · " + TripTime.display(ride.departureAt())), 0);
+        boolean upcoming = ride.latestDepartureAt() > now;
+        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.ridePlace(ride.placeId()).name(),
+                Catalog.ridePlace(ride.originId()).name() + "出发 · "
+                        + TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt())), 0);
         LinearLayout facts = Ui.card(this, Ui.SURFACE);
         Ui.heading(facts, "出行信息");
         Ui.caption(facts, "集合点  " + ride.meetingPoint());

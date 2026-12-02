@@ -81,6 +81,30 @@ public final class CarpoolTransactionTest {
         assertThrows(RuleViolation.class, () -> as("test_user_d").apply(ride));
     }
 
+    @Test public void directPublishAppearsInLobbyAndMyRidesAfterReopen() {
+        CarpoolService owner = as("demo_a");
+        long latest = TripTime.instant(departureDate.atTime(15, 0));
+        assertThrows(RuleViolation.class, () ->
+                owner.publishRide("fengtai", "west", departure, departure - 1, "东门", 1));
+        assertTrue(owner.listMyRides().isEmpty());
+        long id = owner.publishRide("fengtai", "west", departure, latest, "  丰台校区东门  ", 1);
+        assertTrue(owner.listMyPlans().isEmpty());
+
+        store.close();
+        store = new CarpoolStore(context, DB);
+        var ride = as("demo_b").searchRides("west", departureDate).get(0);
+        assertEquals(id, ride.id());
+        assertEquals(0L, ride.planId());
+        assertEquals("demo_a", ride.ownerId());
+        assertEquals("fengtai", ride.originId());
+        assertEquals("west", ride.placeId());
+        assertEquals(departure, ride.departureAt());
+        assertEquals(latest, ride.latestDepartureAt());
+        assertEquals("丰台校区东门", ride.meetingPoint());
+        assertEquals(1, ride.remaining());
+        assertEquals(ride, as("demo_a").listMyRides().get(0));
+    }
+
     @Test public void expiredRideIsHiddenAndCannotReceiveOrConfirmApplications() {
         CarpoolService a = as("demo_a");
         long ride = a.publishRide(a.savePlan("west-transfer", 1, departure), departure, "校门", 2);

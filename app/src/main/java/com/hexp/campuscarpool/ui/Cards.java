@@ -36,9 +36,11 @@ final class Cards {
     }
 
     static LinearLayout ride(Context context, Ride ride, String tag) {
-        String title = Catalog.place(ride.placeId()).name();
+        String title = Catalog.ridePlace(ride.placeId()).name();
         LinearLayout card = listCard(context, title, tag, ride.remaining() > 0);
-        Ui.add(card, Ui.text(context, TripTime.display(ride.departureAt()), 15, Ui.INK, true), 9);
+        Ui.caption(card, "出发地  " + Catalog.ridePlace(ride.originId()).name());
+        Ui.add(card, Ui.text(context, TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt()),
+                15, Ui.INK, true), 9);
         Ui.caption(card, "集合点  " + ride.meetingPoint());
         LinearLayout info = Ui.row(context);
         Ui.weight(info, Ui.text(context, "发起人  " + Session.displayName(ride.ownerId()), 13, Ui.MUTED, false));
