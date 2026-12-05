@@ -6,6 +6,7 @@ import java.util.Collections;
 import java.util.List;
 
 public final class Catalog {
+    public static final String ORIGIN_ID = "fengtai";
     public static final String ORIGIN = "丰台校区";
 
     public record Place(String id, String name, String category, String area, String address,
@@ -40,7 +41,8 @@ public final class Catalog {
         }
     }
 
-    private static final List<Place> PLACES = Collections.unmodifiableList(Arrays.asList(
+    private static final List<Place> TRIP_PLACES = Collections.unmodifiableList(Arrays.asList(
+            new Place(ORIGIN_ID, ORIGIN, "校园", "丰台", "", ""),
             new Place("west", "北京西站", "交通枢纽", "丰台 · 莲花池",
                     "莲花池东路一带", "适合周末返乡或接送同学。发起拼车前，可以约在同一侧站前广场下车。"),
             new Place("garden", "北京园博园", "公园", "丰台 · 永定河",
@@ -52,6 +54,7 @@ public final class Catalog {
             new Place("museum", "北京汽车博物馆", "文化场馆", "丰台 · 科技园",
                     "南四环西路一带", "适合安排半日参观。对汽车技术和交通发展感兴趣的同学可以组队前往。")
     ));
+    private static final List<Place> PLACES = TRIP_PLACES.subList(1, TRIP_PLACES.size());
 
     private static final List<Route> ROUTES = Collections.unmodifiableList(Arrays.asList(
             route("west-transfer", "west", "地铁 + 打车",
@@ -85,6 +88,10 @@ public final class Catalog {
         return PLACES;
     }
 
+    public static List<Place> tripPlaces() {
+        return TRIP_PLACES;
+    }
+
     public static List<Place> findPlaces(String keyword, String category) {
         String query = keyword == null ? "" : keyword.trim();
         List<Place> matches = new ArrayList<>();
@@ -97,7 +104,7 @@ public final class Catalog {
     }
 
     public static Place place(String id) {
-        for (Place place : PLACES) {
+        for (Place place : TRIP_PLACES) {
             if (place.id().equals(id)) return place;
         }
         throw new RuleViolation("没有找到这个地点。");

@@ -56,9 +56,20 @@ public final class CarpoolService {
     }
 
     public List<Ride> searchRides(String placeId, LocalDate date) {
+        return searchRides(placeId, date, clock.millis());
+    }
+
+    public List<RideSearch.Match> searchMatchingRides(RideSearch.Criteria criteria) {
+        long now = clock.millis();
+        // A trip may still be open after its earliest departure. Include all of today's candidates.
+        long midnight = TripTime.instant(TripTime.local(now).toLocalDate().atStartOfDay());
+        return RideSearch.match(searchRides(criteria.placeId(), criteria.date(), midnight - 1), criteria, now);
+    }
+
+    private List<Ride> searchRides(String placeId, LocalDate date, long after) {
         Long start = date == null ? null : TripTime.instant(date.atStartOfDay());
         Long end = date == null ? null : TripTime.instant(date.plusDays(1).atStartOfDay());
-        return store.upcomingRides(clock.millis(), placeId, start, end);
+        return store.upcomingRides(after, placeId, start, end);
     }
 
     public Ride getRide(long rideId) {

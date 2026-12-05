@@ -24,6 +24,7 @@ import com.hexp.campuscarpool.domain.TripTime;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.function.Consumer;
 
 final class Ui {
@@ -225,12 +226,15 @@ final class Ui {
 
     static void pickDateTime(Activity activity, long initial, Consumer<Long> chosen) {
         LocalDateTime startingTime = TripTime.local(initial);
-        pickDate(activity, startingTime.toLocalDate(), date -> {
-            TimePickerDialog time = new TimePickerDialog(activity, (view, hour, minute) ->
-                    chosen.accept(TripTime.instant(date.atTime(hour, minute))),
-                    startingTime.getHour(), startingTime.getMinute(), true);
-            time.show();
-        });
+        pickDate(activity, startingTime.toLocalDate(), date -> pickTime(activity, null,
+                startingTime.toLocalTime(), time -> chosen.accept(TripTime.instant(date.atTime(time)))));
+    }
+
+    static void pickTime(Activity activity, String title, LocalTime initial, Consumer<LocalTime> chosen) {
+        TimePickerDialog dialog = new TimePickerDialog(activity, (view, hour, minute) ->
+                chosen.accept(LocalTime.of(hour, minute)), initial.getHour(), initial.getMinute(), true);
+        if (title != null) dialog.setTitle(title);
+        dialog.show();
     }
 
     static long defaultTime() {

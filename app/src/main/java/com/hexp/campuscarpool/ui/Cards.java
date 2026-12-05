@@ -7,6 +7,7 @@ import android.widget.TextView;
 
 import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.Catalog;
+import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripTime;
 
@@ -36,9 +37,20 @@ final class Cards {
     }
 
     static LinearLayout ride(Context context, Ride ride, String tag) {
-        String title = Catalog.place(ride.placeId()).name();
+        return ride(context, ride, tag, Catalog.place(ride.placeId()).name(),
+                TripTime.display(ride.departureAt()));
+    }
+
+    static LinearLayout match(Context context, Match match) {
+        Ride ride = match.ride();
+        String route = Catalog.place(ride.originId()).name() + " → " + Catalog.place(ride.placeId()).name();
+        return ride(context, ride, "招募中", route,
+                "共同出发  " + TripTime.displayRange(match.earliest(), match.latest()));
+    }
+
+    private static LinearLayout ride(Context context, Ride ride, String tag, String title, String time) {
         LinearLayout card = listCard(context, title, tag, ride.remaining() > 0);
-        Ui.add(card, Ui.text(context, TripTime.display(ride.departureAt()), 15, Ui.INK, true), 9);
+        Ui.add(card, Ui.text(context, time, 15, Ui.INK, true), 9);
         Ui.caption(card, "集合点  " + ride.meetingPoint());
         LinearLayout info = Ui.row(context);
         Ui.weight(info, Ui.text(context, "发起人  " + Session.displayName(ride.ownerId()), 13, Ui.MUTED, false));

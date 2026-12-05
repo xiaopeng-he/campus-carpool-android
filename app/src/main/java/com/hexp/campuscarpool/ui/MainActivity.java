@@ -19,12 +19,15 @@ import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.RideSearch.Criteria;
+import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripTime;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 public final class MainActivity extends BaseActivity {
@@ -37,8 +40,12 @@ public final class MainActivity extends BaseActivity {
     private int tab = RIDES;
     private int revision;
     private int history = 0;
+    private String origin;
     private String destination;
     private LocalDate date;
+    private LocalTime earliest;
+    private LocalTime latest;
+    private int seats = 1;
     private String keyword = "";
     private String category;
 
@@ -48,9 +55,15 @@ public final class MainActivity extends BaseActivity {
         if (previous != null) {
             tab = previous.getInt("tab");
             history = previous.getInt("history");
+            origin = previous.getString("origin");
             destination = previous.getString("destination");
             String savedDate = previous.getString("date");
             date = savedDate == null ? null : LocalDate.parse(savedDate);
+            if (previous.containsKey("earliest")) {
+                earliest = LocalTime.ofSecondOfDay(previous.getInt("earliest"));
+                latest = LocalTime.ofSecondOfDay(previous.getInt("latest"));
+            }
+            seats = previous.getInt("seats", 1);
             keyword = previous.getString("keyword", "");
             category = previous.getString("category");
         }
@@ -71,8 +84,14 @@ public final class MainActivity extends BaseActivity {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
         state.putInt("history", history);
+        state.putString("origin", origin);
         state.putString("destination", destination);
         state.putString("date", date == null ? null : date.toString());
+        if (earliest != null) {
+            state.putInt("earliest", earliest.toSecondOfDay());
+            state.putInt("latest", latest.toSecondOfDay());
+        }
+        state.putInt("seats", seats);
         state.putString("keyword", keyword);
         state.putString("category", category);
     }
@@ -152,28 +171,47 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void rides(int ticket) {
-        Ui.add(content, Cards.titleCard(this, "拼车大厅", "从丰台校区出发", "按目的地和日期查找同行。"), 0);
+        Ui.add(content, Cards.titleCard(this, "拼车大厅", "找拼车", "按路线和出发时段寻找同行。"), 0);
         LinearLayout filters = Ui.card(this, Ui.SURFACE);
         Ui.heading(filters, "筛选拼车");
-        LinearLayout row = Ui.row(this);
+        Button originButton = Ui.button(this, origin == null ? "全部出发地" : Catalog.place(origin).name(),
+                false, view -> chooseTripPlace(true));
+        originButton.setId(R.id.origin_filter);
+        originButton.setContentDescription("出发地 " + originButton.getText());
         Button placeButton = Ui.button(this, destination == null ? "全部目的地" : Catalog.place(destination).name(),
-                false, view -> chooseDestination());
+                false, view -> chooseTripPlace(false));
         placeButton.setId(R.id.place_filter);
-        Ui.weight(row, placeButton);
-        View separation = new View(this);
-        row.addView(separation, new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
-        Button dateButton = Ui.button(this, date == null ? "任意日期" : Ui.dateLabel(date), false, view ->
-                Ui.pickDate(this, date == null ? LocalDate.now(TripTime.ZONE).plusDays(1) : date, selected -> {
+        placeButton.setContentDescription("目的地 " + placeButton.getText());
+        addFilterRow(filters, originButton, placeButton);
+
+        Button dateButton = Ui.button(this, date == null ? "任意日期" : Ui.dateLabel(date), false,
+                view -> Ui.pickDate(this, initialSearchDate(), selected -> {
                     date = selected;
                     render(false);
                 }));
         dateButton.setId(R.id.date_filter);
-        Ui.weight(row, dateButton);
-        Ui.add(filters, row, 8);
-        if (destination != null || date != null) {
+        String timeLabel = earliest == null ? "任意时段" : earliest + "–" + latest;
+        Button timeButton = Ui.button(this, timeLabel, false, view -> {
+            if (date == null) Ui.pickDate(this, initialSearchDate(), this::chooseSearchTime);
+            else chooseSearchTime(date);
+        });
+        timeButton.setId(R.id.time_filter);
+        timeButton.setContentDescription("出发时段 " + timeLabel);
+        addFilterRow(filters, dateButton, timeButton);
+
+        Button seatsButton = Ui.button(this, seats == 1 ? "仅看有空位" : "至少 " + seats + " 个空位",
+                false, view -> chooseSeats());
+        seatsButton.setId(R.id.seats_filter);
+        Ui.add(filters, seatsButton, 8);
+        boolean filtered = origin != null || destination != null || date != null || seats > 1;
+        if (filtered) {
             Ui.add(filters, Ui.button(this, "清除筛选", false, view -> {
+                origin = null;
                 destination = null;
                 date = null;
+                earliest = null;
+                latest = null;
+                seats = 1;
                 render(false);
             }), 6);
         }
@@ -182,34 +220,73 @@ public final class MainActivity extends BaseActivity {
         result.setId(R.id.ride_list);
         Ui.block(content, result);
         Ui.caption(result, "正在读取拼车…");
-        String selectedPlace = destination;
-        LocalDate selectedDate = date;
-        query(service -> service.searchRides(selectedPlace, selectedDate), list -> {
+        Criteria criteria = new Criteria(origin, destination, date, earliest, latest, seats);
+        query(service -> service.searchMatchingRides(criteria), matches -> {
             if (ticket != revision) return;
             result.removeAllViews();
-            Ui.heading(result, "即将出发");
-            if (list.isEmpty()) {
-                boolean filtered = selectedPlace != null || selectedDate != null;
-                Ui.empty(result, filtered ? "没有符合条件的拼车" : "还没有拼车",
-                        filtered ? "试试其他目的地或出发日期。" : "选一个地点、保存路线计划，就能发布拼车。");
+            Ui.heading(result, "匹配结果");
+            if (matches.isEmpty()) {
+                Ui.empty(result, filtered ? "没有符合条件的拼车" : "暂无有空位的拼车",
+                        filtered ? "调整筛选条件后再试。" : "选一个地点、保存路线计划，就能发布拼车。");
                 if (!filtered) {
                     Ui.block(result, Ui.button(this, "从地点开始", true, view -> select(PLACES)));
                 }
             } else {
-                for (Ride ride : list) addRide(result, ride, ride.label(System.currentTimeMillis()));
+                for (Match match : matches) addRideLink(result, Cards.match(this, match), match.ride().id());
             }
         }, error -> showError(result, ticket, error));
     }
 
-    private void chooseDestination() {
-        List<Catalog.Place> places = Catalog.places();
+    private void addFilterRow(LinearLayout filters, Button first, Button second) {
+        LinearLayout row = Ui.row(this);
+        Ui.weight(row, first);
+        row.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
+        Ui.weight(row, second);
+        Ui.add(filters, row, 8);
+    }
+
+    private void chooseTripPlace(boolean choosingOrigin) {
+        List<Catalog.Place> places = Catalog.tripPlaces();
+        String label = choosingOrigin ? "出发地" : "目的地";
         String[] labels = new String[places.size() + 1];
-        labels[0] = "全部目的地";
+        labels[0] = "全部" + label;
         for (int i = 0; i < places.size(); i++) labels[i + 1] = places.get(i).name();
-        new AlertDialog.Builder(this).setTitle("选择目的地").setItems(labels, (dialog, index) -> {
-            destination = index == 0 ? null : places.get(index - 1).id();
+        new AlertDialog.Builder(this).setTitle("选择" + label).setItems(labels, (dialog, index) -> {
+            String selected = index == 0 ? null : places.get(index - 1).id();
+            if (choosingOrigin) origin = selected;
+            else destination = selected;
             render(false);
         }).setNegativeButton("取消", null).show();
+    }
+
+    private LocalDate initialSearchDate() {
+        return date == null ? LocalDate.now(TripTime.ZONE).plusDays(1) : date;
+    }
+
+    private void chooseSearchTime(LocalDate selectedDate) {
+        LocalTime initialStart = earliest == null ? LocalTime.of(14, 0) : earliest;
+        LocalTime initialEnd = latest == null ? LocalTime.of(15, 0) : latest;
+        Ui.pickTime(this, "最早出发时间", initialStart, start -> Ui.pickTime(this, "最晚出发时间",
+                initialEnd.isBefore(start) ? start : initialEnd, end -> {
+                    if (end.isBefore(start)) {
+                        message("最晚出发时间须等于或晚于最早出发时间。");
+                        return;
+                    }
+                    date = selectedDate;
+                    earliest = start;
+                    latest = end;
+                    render(false);
+                }));
+    }
+
+    private void chooseSeats() {
+        String[] labels = {"仅看有空位", "至少 2 个空位", "至少 3 个空位"};
+        new AlertDialog.Builder(this).setTitle("所需空位")
+                .setSingleChoiceItems(labels, seats - 1, (dialog, index) -> {
+                    seats = index + 1;
+                    dialog.dismiss();
+                    render(false);
+                }).setNegativeButton("取消", null).show();
     }
 
     private void places() {
@@ -321,8 +398,11 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void addRide(LinearLayout result, Ride ride, String tag) {
-        LinearLayout card = Cards.ride(this, ride, tag);
-        Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
+        addRideLink(result, Cards.ride(this, ride, tag), ride.id());
+    }
+
+    private void addRideLink(LinearLayout result, LinearLayout card, long rideId) {
+        Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, rideId));
         Ui.block(result, card);
     }
 
