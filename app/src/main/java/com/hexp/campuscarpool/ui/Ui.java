@@ -1,6 +1,7 @@
 package com.hexp.campuscarpool.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
@@ -19,6 +20,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.TimePicker;
 
 import com.hexp.campuscarpool.domain.TripTime;
 
@@ -226,15 +228,31 @@ final class Ui {
 
     static void pickDateTime(Activity activity, long initial, Consumer<Long> chosen) {
         LocalDateTime startingTime = TripTime.local(initial);
-        pickDate(activity, startingTime.toLocalDate(), date -> pickTime(activity, null,
-                startingTime.toLocalTime(), time -> chosen.accept(TripTime.instant(date.atTime(time)))));
+        pickDate(activity, startingTime.toLocalDate(), date -> {
+            TimePickerDialog dialog = new TimePickerDialog(activity, (view, hour, minute) ->
+                    chosen.accept(TripTime.instant(date.atTime(hour, minute))),
+                    startingTime.getHour(), startingTime.getMinute(), true);
+            dialog.show();
+        });
     }
 
     static void pickTime(Activity activity, String title, LocalTime initial, Consumer<LocalTime> chosen) {
-        TimePickerDialog dialog = new TimePickerDialog(activity, (view, hour, minute) ->
-                chosen.accept(LocalTime.of(hour, minute)), initial.getHour(), initial.getMinute(), true);
-        if (title != null) dialog.setTitle(title);
-        dialog.show();
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        TimePicker picker = new TimePicker(builder.getContext());
+        picker.setIs24HourView(true);
+        picker.setHour(initial.getHour());
+        picker.setMinute(initial.getMinute());
+        AlertDialog dialog = builder.setTitle(title).setView(picker)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            if (!picker.validateInput()) return;
+            picker.clearFocus();
+            LocalTime selected = LocalTime.of(picker.getHour(), picker.getMinute());
+            dialog.dismiss();
+            chosen.accept(selected);
+        });
     }
 
     static long defaultTime() {

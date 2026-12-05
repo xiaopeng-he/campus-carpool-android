@@ -266,7 +266,7 @@ public final class MainActivity extends BaseActivity {
     private void chooseSearchTime(LocalDate selectedDate) {
         LocalTime initialStart = earliest == null ? LocalTime.of(14, 0) : earliest;
         LocalTime initialEnd = latest == null ? LocalTime.of(15, 0) : latest;
-        Ui.pickTime(this, "最早出发时间", initialStart, start -> Ui.pickTime(this, "最晚出发时间",
+        Ui.pickTime(this, "开始时间", initialStart, start -> Ui.pickTime(this, "结束时间",
                 initialEnd.isBefore(start) ? start : initialEnd, end -> {
                     if (end.isBefore(start)) {
                         message("最晚出发时间须等于或晚于最早出发时间。");
