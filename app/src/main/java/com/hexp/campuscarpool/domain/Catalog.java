@@ -7,6 +7,9 @@ import java.util.List;
 
 public final class Catalog {
     public static final String ORIGIN = "丰台校区";
+    public static final String CAMPUS_ID = "fengtai";
+
+    private static final Place CAMPUS = new Place(CAMPUS_ID, ORIGIN, "校区", "丰台", "", "");
 
     public record Place(String id, String name, String category, String area, String address,
                         String description) {}
@@ -85,11 +88,23 @@ public final class Catalog {
         return PLACES;
     }
 
+    public static List<Place> ridePlaces() {
+        List<Place> options = new ArrayList<>(PLACES);
+        options.add(0, CAMPUS);
+        return Collections.unmodifiableList(options);
+    }
+
+    public static Place ridePlace(String id) {
+        return CAMPUS_ID.equals(id) ? CAMPUS : place(id);
+    }
+
     public static List<Place> findPlaces(String keyword, String category) {
         String query = keyword == null ? "" : keyword.trim();
         List<Place> matches = new ArrayList<>();
         for (Place place : PLACES) {
-            if ((category == null || category.equals(place.category())) && place.name().contains(query)) {
+            boolean matchesQuery = place.name().contains(query) || place.area().contains(query)
+                    || place.address().contains(query);
+            if ((category == null || category.equals(place.category())) && matchesQuery) {
                 matches.add(place);
             }
         }

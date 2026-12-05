@@ -10,6 +10,7 @@ public final class TripTime {
     public static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter DISPLAY =
             DateTimeFormatter.ofPattern("M月d日 EEE HH:mm", Locale.SIMPLIFIED_CHINESE);
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT);
 
     private TripTime() {}
 
@@ -23,5 +24,9 @@ public final class TripTime {
 
     public static String display(long epochMillis) {
         return local(epochMillis).format(DISPLAY);
+    }
+
+    public static String displayWindow(long earliest, long latest) {
+        return earliest == latest ? display(earliest) : display(earliest) + "–" + local(latest).format(TIME);
     }
 }

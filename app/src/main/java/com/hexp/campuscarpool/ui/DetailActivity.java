@@ -359,16 +359,27 @@ public final class DetailActivity extends BaseActivity {
         reset();
         Ride ride = page.ride();
         long now = System.currentTimeMillis();
-        boolean upcoming = ride.departureAt() > now;
-        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.place(ride.placeId()).name(),
-                "丰台校区出发 · " + TripTime.display(ride.departureAt())), 0);
+        boolean upcoming = ride.latestDepartureAt() > now;
+        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.ridePlace(ride.placeId()).name(),
+                Catalog.ridePlace(ride.originId()).name() + "出发 · "
+                        + TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt())), 0);
         LinearLayout facts = Ui.card(this, Ui.SURFACE);
         Ui.heading(facts, "出行信息");
+        if (ride.demo()) Ui.caption(facts, "演示行程，供两个本机账号练习申请与确认。");
         Ui.caption(facts, "集合点  " + ride.meetingPoint());
         Ui.caption(facts, "发起人  " + Session.displayName(ride.ownerId()));
         Ui.add(facts, Ui.text(this, "剩余 " + ride.remaining() + " 人", 24, Ui.GREEN, true), 12);
         Ui.caption(facts, "招募 " + ride.capacity() + " 人 · 已确认 " + ride.confirmed() + " 人");
         Ui.block(content, facts);
+        String preferences = ride.preferences().summary();
+        String rideNote = ride.preferences().note();
+        if (!preferences.isEmpty() || !rideNote.isEmpty()) {
+            LinearLayout comfort = Ui.card(this, Ui.SURFACE);
+            Ui.heading(comfort, "同行偏好");
+            if (!preferences.isEmpty()) Ui.caption(comfort, preferences);
+            if (!rideNote.isEmpty()) Ui.caption(comfort, rideNote);
+            Ui.block(content, comfort);
+        }
         if (page.own()) {
             showApplications(page, upcoming);
         } else if (page.application() != null) {
@@ -382,7 +393,7 @@ public final class DetailActivity extends BaseActivity {
             };
             Ui.empty(content, state, note);
         } else if (upcoming && ride.remaining() > 0) {
-            footer("申请拼车", view -> apply((Button) view, ride.id()));
+            footer("申请加入", view -> apply((Button) view, ride.id()));
         }
     }
 

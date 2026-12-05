@@ -43,22 +43,76 @@ public final class CarpoolService {
     }
 
     public long publishRide(long planId, long departureAt, String meetingPoint, int capacity) {
+        String meeting = validateRecruitment(meetingPoint, capacity);
+        return store.transaction(() -> {
+            requireFuture(departureAt);
+            Plan plan = getMyPlan(planId);
+            if (plan.rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
+            return store.insertRide(planId, userId, Catalog.CAMPUS_ID, plan.placeId(),
+                    departureAt, departureAt, meeting, capacity, RidePreferences.NONE);
+        });
+    }
+
+    public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity) {
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint, capacity,
+                RidePreferences.NONE);
+    }
+
+    public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity, RidePreferences preferences) {
+        Catalog.ridePlace(originId);
+        Catalog.ridePlace(placeId);
+        if (originId.equals(placeId)) throw new RuleViolation("出发地和目的地不能相同。");
+        if (latestDepartureAt < departureAt || !TripTime.local(departureAt).toLocalDate()
+                .equals(TripTime.local(latestDepartureAt).toLocalDate())) {
+            throw new RuleViolation("最早和最晚出发时间须在同一天，且最晚时间不能早于最早时间。");
+        }
+        String meeting = validateRecruitment(meetingPoint, capacity);
+        return store.transaction(() -> {
+            requireFuture(departureAt);
+            return store.insertRide(0, userId, originId, placeId,
+                    departureAt, latestDepartureAt, meeting, capacity, preferences);
+        });
+    }
+
+    private static String validateRecruitment(String meetingPoint, int capacity) {
         String meeting = meetingPoint == null ? "" : meetingPoint.trim();
-        if (meeting.isEmpty() || meeting.length() > 60) {
+        if (meeting.isEmpty() || meeting.codePointCount(0, meeting.length()) > 60) {
             throw new RuleViolation("请输入 1 至 60 字的集合点。");
         }
         if (capacity < 1 || capacity > 3) throw new RuleViolation("招募人数须为 1 至 3 人。");
-        return store.transaction(() -> {
-            requireFuture(departureAt);
-            if (getMyPlan(planId).rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
-            return store.insertRide(planId, departureAt, meeting, capacity);
-        });
+        return meeting;
     }
 
     public List<Ride> searchRides(String placeId, LocalDate date) {
         Long start = date == null ? null : TripTime.instant(date.atStartOfDay());
         Long end = date == null ? null : TripTime.instant(date.plusDays(1).atStartOfDay());
         return store.upcomingRides(clock.millis(), placeId, start, end);
+    }
+
+    /** Adds a local practice ride only if this demo account has no upcoming peer rides. */
+    public void ensurePracticeRide() {
+        String owner = switch (userId) {
+            case "demo_a" -> "demo_b";
+            case "demo_b" -> "demo_a";
+            default -> null;
+        };
+        if (owner == null || hasPeerRide()) return;
+        store.transaction(() -> {
+            if (!hasPeerRide()) {
+                LocalDate tomorrow = TripTime.local(clock.millis()).toLocalDate().plusDays(1);
+                store.insertDemoRide(owner, TripTime.instant(tomorrow.atTime(9, 0)),
+                        TripTime.instant(tomorrow.atTime(10, 0)),
+                        new RidePreferences(RidePreferences.Window.CLOSED, RidePreferences.Air.ON,
+                                RidePreferences.Luggage.SUITCASE, "赶火车，希望准时出发。"));
+            }
+            return null;
+        });
+    }
+
+    private boolean hasPeerRide() {
+        return searchRides(null, null).stream().anyMatch(ride -> !ride.ownerId().equals(userId));
     }
 
     public Ride getRide(long rideId) {
@@ -120,7 +174,7 @@ public final class CarpoolService {
     }
 
     private void requireUpcoming(Ride ride) {
-        if (ride.departureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到出发时间。");
+        if (ride.latestDepartureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到出发时间。");
     }
 
     private void requireOwner(Ride ride) {
