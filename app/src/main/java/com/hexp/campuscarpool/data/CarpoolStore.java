@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import com.hexp.campuscarpool.domain.Catalog;
+import com.hexp.campuscarpool.domain.RidePreferences;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
@@ -24,7 +25,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
             + "AND a.status = 'CONFIRMED') AS confirmed FROM rides r";
 
     public CarpoolStore(Context context, String name) {
-        super(context.getApplicationContext(), name, null, 2);
+        super(context.getApplicationContext(), name, null, 4);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -40,6 +41,8 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         createRideTables(db);
         db.execSQL("CREATE INDEX plans_user_idx ON plans(user_id)");
         createRideIndexes(db);
+        addRidePreferences(db);
+        addDemoColumn(db);
     }
 
     private static void createRideTables(SQLiteDatabase db) {
@@ -61,9 +64,26 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (oldVersion != 1 || newVersion != 2) {
+        if (newVersion != 4 || oldVersion < 1 || oldVersion > 3) {
             throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
         }
+        if (oldVersion == 1) migrateLegacyRides(db);
+        if (oldVersion < 3) addRidePreferences(db);
+        addDemoColumn(db);
+    }
+
+    private static void addDemoColumn(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0");
+    }
+
+    private static void addRidePreferences(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN window_preference TEXT NOT NULL DEFAULT 'DISCUSS'");
+        db.execSQL("ALTER TABLE rides ADD COLUMN air_preference TEXT NOT NULL DEFAULT 'DISCUSS'");
+        db.execSQL("ALTER TABLE rides ADD COLUMN luggage_preference TEXT NOT NULL DEFAULT 'DISCUSS'");
+        db.execSQL("ALTER TABLE rides ADD COLUMN ride_note TEXT NOT NULL DEFAULT ''");
+    }
+
+    private static void migrateLegacyRides(SQLiteDatabase db) {
         db.execSQL("ALTER TABLE applications RENAME TO applications_v1");
         db.execSQL("ALTER TABLE rides RENAME TO rides_v1");
         createRideTables(db);
@@ -122,7 +142,21 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     public long insertRide(long planId, String ownerId, String originId, String placeId,
-                           long departureAt, long latestDepartureAt, String meetingPoint, int capacity) {
+                           long departureAt, long latestDepartureAt, String meetingPoint, int capacity,
+                           RidePreferences preferences) {
+        return insertRide(planId, ownerId, originId, placeId, departureAt, latestDepartureAt, meetingPoint,
+                capacity, preferences, false);
+    }
+
+    public void insertDemoRide(String ownerId, long departureAt, long latestDepartureAt,
+                               RidePreferences preferences) {
+        insertRide(0, ownerId, Catalog.CAMPUS_ID, "west", departureAt, latestDepartureAt,
+                "校区东门", 2, preferences, true);
+    }
+
+    private long insertRide(long planId, String ownerId, String originId, String placeId,
+                            long departureAt, long latestDepartureAt, String meetingPoint, int capacity,
+                            RidePreferences preferences, boolean demo) {
         ContentValues values = new ContentValues();
         if (planId == 0) values.putNull("plan_id");
         else values.put("plan_id", planId);
@@ -133,6 +167,11 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         values.put("latest_departure_at", latestDepartureAt);
         values.put("meeting_point", meetingPoint);
         values.put("capacity", capacity);
+        values.put("window_preference", preferences.window().name());
+        values.put("air_preference", preferences.air().name());
+        values.put("luggage_preference", preferences.luggage().name());
+        values.put("ride_note", preferences.note());
+        values.put("is_demo", demo ? 1 : 0);
         return getWritableDatabase().insertOrThrow("rides", null, values);
     }
 
@@ -238,7 +277,11 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         return new Ride(integer(row, "id"), planId, string(row, "owner_id"), string(row, "origin_id"),
                 string(row, "place_id"), integer(row, "departure_at"), integer(row, "latest_departure_at"),
                 string(row, "meeting_point"),
-                (int) integer(row, "capacity"), (int) integer(row, "confirmed"));
+                (int) integer(row, "capacity"), (int) integer(row, "confirmed"),
+                new RidePreferences(RidePreferences.Window.valueOf(string(row, "window_preference")),
+                        RidePreferences.Air.valueOf(string(row, "air_preference")),
+                        RidePreferences.Luggage.valueOf(string(row, "luggage_preference")), string(row, "ride_note")),
+                integer(row, "is_demo") == 1);
     }
 
     private static Application readApplication(Cursor row) {

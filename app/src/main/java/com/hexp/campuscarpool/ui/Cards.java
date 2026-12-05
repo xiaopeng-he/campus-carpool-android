@@ -1,7 +1,11 @@
 package com.hexp.campuscarpool.ui;
 
 import android.content.Context;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -12,6 +16,24 @@ import com.hexp.campuscarpool.domain.TripTime;
 
 final class Cards {
     private Cards() {}
+
+    static FrameLayout photoPanel(Context context, int photo, int shade, int edge) {
+        FrameLayout panel = new FrameLayout(context);
+        panel.setBackground(Ui.shape(context, edge, 20, 0));
+        panel.setClipToOutline(true);
+
+        ImageView image = new ImageView(context);
+        image.setImageResource(photo);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        panel.addView(image, new FrameLayout.LayoutParams(-1, -1));
+
+        View overlay = new View(context);
+        overlay.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{shade, edge}));
+        panel.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        return panel;
+    }
 
     static LinearLayout titleCard(Context context, String tag, String title, String subtitle) {
         LinearLayout card = Ui.card(context, Ui.FOREST);
@@ -38,10 +60,20 @@ final class Cards {
     static LinearLayout ride(Context context, Ride ride, String tag) {
         String title = Catalog.ridePlace(ride.placeId()).name();
         LinearLayout card = listCard(context, title, tag, ride.remaining() > 0);
+        if (ride.demo()) Ui.caption(card, "演示行程");
         Ui.caption(card, "出发地  " + Catalog.ridePlace(ride.originId()).name());
         Ui.add(card, Ui.text(context, TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt()),
                 15, Ui.INK, true), 9);
         Ui.caption(card, "集合点  " + ride.meetingPoint());
+        String preferences = ride.preferences().summary();
+        if (!preferences.isEmpty()) {
+            Ui.add(card, Ui.badge(context, preferences, Ui.SAGE, Ui.FOREST), 8);
+        }
+        if (!ride.preferences().note().isEmpty()) {
+            TextView note = Ui.caption(card, ride.preferences().note());
+            note.setMaxLines(2);
+            note.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        }
         LinearLayout info = Ui.row(context);
         Ui.weight(info, Ui.text(context, "发起人  " + Session.displayName(ride.ownerId()), 13, Ui.MUTED, false));
         TextView capacity = Ui.text(context, "剩余 " + ride.remaining() + " 人", 14, Ui.GREEN, true);

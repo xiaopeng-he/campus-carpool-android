@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.hexp.campuscarpool.data.CarpoolStore;
 import com.hexp.campuscarpool.domain.CarpoolService;
+import com.hexp.campuscarpool.domain.RidePreferences;
 import com.hexp.campuscarpool.domain.RuleViolation;
 import com.hexp.campuscarpool.domain.TripTime;
 import com.hexp.campuscarpool.domain.TripRecords.Status;
@@ -87,7 +88,9 @@ public final class CarpoolTransactionTest {
         assertThrows(RuleViolation.class, () ->
                 owner.publishRide("fengtai", "west", departure, departure - 1, "东门", 1));
         assertTrue(owner.listMyRides().isEmpty());
-        long id = owner.publishRide("fengtai", "west", departure, latest, "  丰台校区东门  ", 1);
+        RidePreferences preferences = new RidePreferences(RidePreferences.Window.OPEN,
+                RidePreferences.Air.OFF, RidePreferences.Luggage.SUITCASE, "  赶火车  ");
+        long id = owner.publishRide("fengtai", "west", departure, latest, "  丰台校区东门  ", 1, preferences);
         assertTrue(owner.listMyPlans().isEmpty());
 
         store.close();
@@ -102,6 +105,8 @@ public final class CarpoolTransactionTest {
         assertEquals(latest, ride.latestDepartureAt());
         assertEquals("丰台校区东门", ride.meetingPoint());
         assertEquals(1, ride.remaining());
+        assertEquals(preferences, ride.preferences());
+        assertEquals("赶火车", ride.preferences().note());
         assertEquals(ride, as("demo_a").listMyRides().get(0));
     }
 
@@ -116,6 +121,24 @@ public final class CarpoolTransactionTest {
         assertEquals(ride, expiredOwner.listMyRides().get(0).id());
         assertThrows(RuleViolation.class, () -> expiredApplicant.apply(ride));
         assertThrows(RuleViolation.class, () -> expiredOwner.confirm(pending));
+    }
+
+    @Test public void practiceRideCanBeRequestedAndConfirmed() {
+        CarpoolService a = as("demo_a");
+        CarpoolService b = as("demo_b");
+        a.ensurePracticeRide();
+        a.ensurePracticeRide();
+        var rides = a.searchRides(null, null);
+        assertEquals(1, rides.size());
+        var ride = rides.get(0);
+        assertTrue(ride.demo());
+        assertEquals("demo_b", ride.ownerId());
+        long application = a.apply(ride.id());
+        assertEquals(Status.PENDING, a.getMyApplication(ride.id()).status());
+        assertThrows(RuleViolation.class, () -> a.apply(ride.id()));
+        b.confirm(application);
+        assertEquals(Status.CONFIRMED, a.listMyApplications().get(0).application().status());
+        assertEquals(1, a.getRide(ride.id()).remaining());
     }
 
     private CarpoolService as(String id) {

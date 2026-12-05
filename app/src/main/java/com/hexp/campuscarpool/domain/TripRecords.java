@@ -17,7 +17,7 @@ public final class TripRecords {
 
     public record Ride(long id, long planId, String ownerId, String originId, String placeId,
                        long departureAt, long latestDepartureAt,
-                       String meetingPoint, int capacity, int confirmed) {
+                       String meetingPoint, int capacity, int confirmed, RidePreferences preferences, boolean demo) {
         public int remaining() { return capacity - confirmed; }
 
         public String label(long now) {

@@ -49,12 +49,18 @@ public final class CarpoolService {
             Plan plan = getMyPlan(planId);
             if (plan.rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
             return store.insertRide(planId, userId, Catalog.CAMPUS_ID, plan.placeId(),
-                    departureAt, departureAt, meeting, capacity);
+                    departureAt, departureAt, meeting, capacity, RidePreferences.NONE);
         });
     }
 
     public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
                             String meetingPoint, int capacity) {
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint, capacity,
+                RidePreferences.NONE);
+    }
+
+    public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity, RidePreferences preferences) {
         Catalog.ridePlace(originId);
         Catalog.ridePlace(placeId);
         if (originId.equals(placeId)) throw new RuleViolation("出发地和目的地不能相同。");
@@ -66,7 +72,7 @@ public final class CarpoolService {
         return store.transaction(() -> {
             requireFuture(departureAt);
             return store.insertRide(0, userId, originId, placeId,
-                    departureAt, latestDepartureAt, meeting, capacity);
+                    departureAt, latestDepartureAt, meeting, capacity, preferences);
         });
     }
 
@@ -83,6 +89,30 @@ public final class CarpoolService {
         Long start = date == null ? null : TripTime.instant(date.atStartOfDay());
         Long end = date == null ? null : TripTime.instant(date.plusDays(1).atStartOfDay());
         return store.upcomingRides(clock.millis(), placeId, start, end);
+    }
+
+    /** Adds a local practice ride only if this demo account has no upcoming peer rides. */
+    public void ensurePracticeRide() {
+        String owner = switch (userId) {
+            case "demo_a" -> "demo_b";
+            case "demo_b" -> "demo_a";
+            default -> null;
+        };
+        if (owner == null || hasPeerRide()) return;
+        store.transaction(() -> {
+            if (!hasPeerRide()) {
+                LocalDate tomorrow = TripTime.local(clock.millis()).toLocalDate().plusDays(1);
+                store.insertDemoRide(owner, TripTime.instant(tomorrow.atTime(9, 0)),
+                        TripTime.instant(tomorrow.atTime(10, 0)),
+                        new RidePreferences(RidePreferences.Window.CLOSED, RidePreferences.Air.ON,
+                                RidePreferences.Luggage.SUITCASE, "赶火车，希望准时出发。"));
+            }
+            return null;
+        });
+    }
+
+    private boolean hasPeerRide() {
+        return searchRides(null, null).stream().anyMatch(ride -> !ride.ownerId().equals(userId));
     }
 
     public Ride getRide(long rideId) {

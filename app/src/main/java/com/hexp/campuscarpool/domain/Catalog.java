@@ -102,7 +102,9 @@ public final class Catalog {
         String query = keyword == null ? "" : keyword.trim();
         List<Place> matches = new ArrayList<>();
         for (Place place : PLACES) {
-            if ((category == null || category.equals(place.category())) && place.name().contains(query)) {
+            boolean matchesQuery = place.name().contains(query) || place.area().contains(query)
+                    || place.address().contains(query);
+            if ((category == null || category.equals(place.category())) && matchesQuery) {
                 matches.add(place);
             }
         }
