@@ -43,13 +43,19 @@ public final class CarpoolService {
     }
 
     public long publishRide(long planId, long departureAt, String meetingPoint, int capacity) {
+        return publishRide(planId, departureAt, departureAt, meetingPoint, capacity);
+    }
+
+    public long publishRide(long planId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity) {
+        validateDepartureWindow(departureAt, latestDepartureAt);
         String meeting = validateRecruitment(meetingPoint, capacity);
         return store.transaction(() -> {
             requireFuture(departureAt);
             Plan plan = getMyPlan(planId);
             if (plan.rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
             return store.insertRide(planId, userId, Catalog.CAMPUS_ID, plan.placeId(),
-                    departureAt, departureAt, meeting, capacity, RidePreferences.NONE);
+                    departureAt, latestDepartureAt, meeting, capacity, RidePreferences.NONE);
         });
     }
 
@@ -79,10 +85,7 @@ public final class CarpoolService {
         Catalog.ridePlace(originId);
         Catalog.ridePlace(placeId);
         if (originId.equals(placeId)) throw new RuleViolation("出发地和目的地不能相同。");
-        if (latestDepartureAt < departureAt || !TripTime.local(departureAt).toLocalDate()
-                .equals(TripTime.local(latestDepartureAt).toLocalDate())) {
-            throw new RuleViolation("最早和最晚出发时间须在同一天，且最晚时间不能早于最早时间。");
-        }
+        validateDepartureWindow(departureAt, latestDepartureAt);
         String meeting = validateRecruitment(meetingPoint, capacity);
         return store.transaction(() -> {
             requireFuture(departureAt);
@@ -187,6 +190,7 @@ public final class CarpoolService {
             if (application == null) throw new RuleViolation("报名记录不存在。");
             Ride ride = getRide(application.rideId());
             requireOwner(ride);
+            requireNotCancelled(ride);
             if (application.status() == Status.CONFIRMED) return null;
             requireUpcoming(ride);
             if (application.status() != Status.PENDING) throw new RuleViolation("这条申请已结束。");
@@ -197,12 +201,53 @@ public final class CarpoolService {
         });
     }
 
+    private static void validateDepartureWindow(long earliest, long latest) {
+        if (latest < earliest || !TripTime.local(earliest).toLocalDate()
+                .equals(TripTime.local(latest).toLocalDate())) {
+            throw new RuleViolation("最早和最晚出发时间须在同一天，且最晚时间不能早于最早时间。");
+        }
+    }
+
     private void requireFuture(long time) {
         if (time <= clock.millis()) throw new RuleViolation("请选择未来的出发时间。");
     }
 
     private void requireUpcoming(Ride ride) {
-        if (ride.latestDepartureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到出发时间。");
+        requireNotCancelled(ride);
+        if (ride.latestDepartureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到最晚出发时间。");
+    }
+
+    public void cancelRide(long rideId) {
+        store.transaction(() -> {
+            Ride ride = getRide(rideId);
+            requireOwner(ride);
+            if (ride.cancelled()) return null;
+            requireUpcoming(ride);
+            store.cancelRide(rideId);
+            return null;
+        });
+    }
+
+    public void withdrawApplication(long applicationId) {
+        store.transaction(() -> {
+            Application application = store.application(applicationId);
+            if (application == null) throw new RuleViolation("报名记录不存在。");
+            if (!userId.equals(application.applicantId())) {
+                throw new RuleViolation("只能撤回自己的申请。");
+            }
+            requireNotCancelled(getRide(application.rideId()));
+            if (application.status() == Status.WITHDRAWN) return null;
+            if (application.status() != Status.PENDING) {
+                throw new RuleViolation("只能撤回待确认的申请。");
+            }
+            // Pending applications never occupy seats; no seat counter is changed here.
+            store.withdrawApplication(applicationId);
+            return null;
+        });
+    }
+
+    private void requireNotCancelled(Ride ride) {
+        if (ride.cancelled()) throw new RuleViolation("这条拼车已取消。");
     }
 
     private void requireOwner(Ride ride) {

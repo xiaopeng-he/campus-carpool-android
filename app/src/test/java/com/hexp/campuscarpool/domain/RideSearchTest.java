@@ -76,7 +76,7 @@ public final class RideSearchTest {
     private static Ride ride(long id, String origin, String destination, LocalDate date, String earliest,
                              String latest, int capacity, int confirmed) {
         return new Ride(id, 0, "demo_a", origin, destination, at(date, earliest), at(date, latest),
-                "东门", capacity, confirmed, RidePreferences.NONE, false, 0);
+                "东门", capacity, confirmed, RidePreferences.NONE, false, 0, false);
     }
 
     private static long at(LocalDate date, String time) {

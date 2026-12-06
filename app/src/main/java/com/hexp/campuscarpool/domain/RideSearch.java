@@ -32,7 +32,7 @@ public final class RideSearch {
 
         List<Match> matches = new ArrayList<>();
         for (Ride ride : rides) {
-            if (ride.remaining() < criteria.seats()
+            if (ride.cancelled() || ride.remaining() < criteria.seats()
                     || (criteria.originId() != null && !criteria.originId().equals(ride.originId()))
                     || (criteria.placeId() != null && !criteria.placeId().equals(ride.placeId()))
                     || (criteria.date() != null

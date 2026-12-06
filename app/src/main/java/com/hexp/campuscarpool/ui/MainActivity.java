@@ -23,6 +23,7 @@ import android.widget.Toast;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
+import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.Fare;
 import com.hexp.campuscarpool.domain.RideSearch.Criteria;
@@ -30,6 +31,7 @@ import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
+import com.hexp.campuscarpool.domain.TripRecords.Status;
 import com.hexp.campuscarpool.domain.TripTime;
 
 import java.time.LocalDate;
@@ -37,6 +39,7 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 public final class MainActivity extends BaseActivity {
     private static final int RIDES = 0;
@@ -61,6 +64,10 @@ public final class MainActivity extends BaseActivity {
     private boolean favoritesOnly;
     private String keyword = "";
     private String category;
+    private boolean managementBusy;
+    private String managementNotice;
+    private boolean managementNoticeError;
+    private final List<Button> managementButtons = new ArrayList<>();
 
     @Override protected void onCreate(Bundle previous) {
         super.onCreate(previous);
@@ -101,9 +108,12 @@ public final class MainActivity extends BaseActivity {
             saveAvatar(data.getData());
         }
         if (requestCode == PUBLISH_RIDE && resultCode == RESULT_OK) {
+            origin = null;
             destination = null;
             date = null;
-            seatsOnly = false;
+            earliest = null;
+            latest = null;
+            seats = 1;
             filtersOpen = false;
             scroll.scrollTo(0, 0);
             Toast.makeText(this, "拼车已发布", Toast.LENGTH_SHORT).show();
@@ -179,6 +189,7 @@ public final class MainActivity extends BaseActivity {
 
     private void select(int target) {
         Ui.hideKeyboard(this);
+        if (target != MINE) managementNotice = null;
         tab = target;
         render(true);
     }
@@ -194,6 +205,7 @@ public final class MainActivity extends BaseActivity {
             button.setCompoundDrawableTintList(ColorStateList.valueOf(active ? Ui.GREEN : Ui.MUTED));
         }
         content.removeAllViews();
+        managementButtons.clear();
         findViewById(R.id.main_root).setBackgroundColor(Ui.PAPER);
         switch (tab) {
             case RIDES -> rides(ticket);
@@ -573,6 +585,13 @@ public final class MainActivity extends BaseActivity {
         findViewById(R.id.main_root).setBackground(new CampusBackdrop(theme.pale, theme.ink, false));
         FrameLayout banner = profileBanner(theme);
         content.addView(banner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 136)));
+        if (managementNotice != null) {
+            TextView notice = Ui.text(this, managementNotice, 14,
+                    managementNoticeError ? Ui.ERROR : Ui.GREEN, false);
+            notice.setId(R.id.management_notice);
+            notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            Ui.block(content, notice);
+        }
         LinearLayout shortcuts = Ui.row(this);
         Button favorites = Ui.button(this, "收藏地点 · " + session.favoritePlaces().size(), false, view -> {
             keyword = "";
@@ -771,6 +790,7 @@ public final class MainActivity extends BaseActivity {
                 }
             }
             case 1 -> {
+                result.setId(R.id.my_published_list);
                 if (data.rides().isEmpty()) {
                     profileEmpty(result, "还没有发布", "有想一起走的行程，可以发给同学看。",
                             "发布拼车", view -> {
@@ -778,7 +798,7 @@ public final class MainActivity extends BaseActivity {
                                 startActivityForResult(new Intent(this, PublishRideActivity.class), PUBLISH_RIDE);
                             });
                 }
-                for (Ride ride : data.rides()) addRide(result, ride, ride.label(System.currentTimeMillis()));
+                for (Ride ride : data.rides()) addOwnedRide(result, ride);
             }
             case 2 -> {
                 result.setId(R.id.application_list);
@@ -786,9 +806,7 @@ public final class MainActivity extends BaseActivity {
                     profileEmpty(result, "还没有申请", "看到合适的行程，可以申请加入。",
                             "去找拼车", view -> select(RIDES));
                 }
-                for (AppliedRide applied : data.applications()) {
-                    addRide(result, applied.ride(), applied.application().status().label());
-                }
+                for (AppliedRide applied : data.applications()) addAppliedRide(result, applied);
             }
             default -> throw new IllegalStateException("Unknown history " + history);
         }
@@ -820,6 +838,76 @@ public final class MainActivity extends BaseActivity {
         LinearLayout card = Cards.ride(this, ride, tag);
         Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
         Ui.block(result, card);
+    }
+
+    private void addOwnedRide(LinearLayout result, Ride ride) {
+        LinearLayout card = Cards.ride(this, ride, ride.label(System.currentTimeMillis()));
+        Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
+        if (ride.canCancel(System.currentTimeMillis())) {
+            Button cancel = Ui.button(this, "取消拼车", false, null);
+            cancel.setId(R.id.cancel_ride_action);
+            cancel.setContentDescription("取消前往" + Catalog.ridePlace(ride.placeId()).name() + "的拼车");
+            cancel.setOnClickListener(view -> {
+                if (managementBusy) return;
+                new AlertDialog.Builder(this).setTitle("取消这条拼车？")
+                        .setMessage("取消后其他同学将无法搜索、申请或确认这条拼车，原报名记录仍会保留。")
+                        .setNegativeButton("暂不取消", null)
+                        .setPositiveButton("确认取消", (dialog, which) -> manage(cancel, service -> {
+                            service.cancelRide(ride.id());
+                            return true;
+                        }, "拼车已取消，历史记录已保留。"))
+                        .show();
+            });
+            trackManagementButton(cancel);
+            Ui.block(card, cancel);
+        }
+        Ui.block(result, card);
+    }
+
+    private void addAppliedRide(LinearLayout result, AppliedRide applied) {
+        Ride ride = applied.ride();
+        LinearLayout card = Cards.ride(this, ride, ride.applicationLabel(applied.application()));
+        Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
+        if (!ride.cancelled() && applied.application().status() == Status.PENDING) {
+            Button withdraw = Ui.button(this, "撤回申请", false, null);
+            withdraw.setId(R.id.withdraw_application_action);
+            withdraw.setContentDescription("撤回前往" + Catalog.ridePlace(ride.placeId()).name() + "的待确认申请");
+            withdraw.setOnClickListener(view -> {
+                if (managementBusy) return;
+                new AlertDialog.Builder(this).setTitle("撤回这条申请？")
+                        .setMessage("撤回后发布者无法再确认这条申请，剩余座位不变。")
+                        .setNegativeButton("暂不撤回", null)
+                        .setPositiveButton("确认撤回", (dialog, which) -> manage(withdraw, service -> {
+                            service.withdrawApplication(applied.application().id());
+                            return true;
+                        }, "申请已撤回，剩余座位不变。"))
+                        .show();
+            });
+            trackManagementButton(withdraw);
+            Ui.block(card, withdraw);
+        }
+        Ui.block(result, card);
+    }
+
+    private void trackManagementButton(Button button) {
+        button.setEnabled(!managementBusy);
+        managementButtons.add(button);
+    }
+
+    private void manage(Button button, Function<CarpoolService, Boolean> action, String success) {
+        if (managementBusy) return;
+        managementBusy = true;
+        for (Button other : managementButtons) other.setEnabled(false);
+        button.setText("处理中…");
+        query(action, ignored -> finishManagement(success, false), error -> finishManagement(error, true));
+    }
+
+    private void finishManagement(String notice, boolean error) {
+        managementBusy = false;
+        managementNotice = notice;
+        managementNoticeError = error;
+        // Always reread authoritative state, including after a stale-state rejection.
+        render(false);
     }
 
     private void showError(LinearLayout result, int ticket, String error) {

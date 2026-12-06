@@ -25,4 +25,8 @@
     <item name="publish_seats" type="id" />
     <item name="publish_ride_note" type="id" />
     <item name="publish_people" type="id" />
+    <item name="my_published_list" type="id" />
+    <item name="cancel_ride_action" type="id" />
+    <item name="withdraw_application_action" type="id" />
+    <item name="management_notice" type="id" />
 </resources>

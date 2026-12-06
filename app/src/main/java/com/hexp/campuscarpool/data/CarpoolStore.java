@@ -25,7 +25,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
             + "AND a.status = 'CONFIRMED') AS confirmed FROM rides r";
 
     public CarpoolStore(Context context, String name) {
-        super(context.getApplicationContext(), name, null, 5);
+        super(context.getApplicationContext(), name, null, 6);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -52,10 +52,15 @@ public final class CarpoolStore extends SQLiteOpenHelper {
                 + "place_id TEXT NOT NULL, departure_at INTEGER NOT NULL, "
                 + "latest_departure_at INTEGER NOT NULL CHECK (latest_departure_at >= departure_at), "
                 + "meeting_point TEXT NOT NULL, "
-                + "capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 3))");
+                + "capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 3), "
+                + "cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0,1)))");
+        createApplications(db);
+    }
+
+    private static void createApplications(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE applications (id INTEGER PRIMARY KEY, ride_id INTEGER NOT NULL "
                 + "REFERENCES rides(id), applicant_id TEXT NOT NULL, created_at INTEGER NOT NULL, "
-                + "status TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','NOT_SELECTED')), "
+                + "status TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','NOT_SELECTED','WITHDRAWN')), "
                 + "UNIQUE (ride_id, applicant_id))");
     }
 
@@ -64,14 +69,42 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         db.execSQL("CREATE INDEX applications_applicant_idx ON applications(applicant_id)");
     }
 
+    private static void createApplications(SQLiteDatabase db, String table) {
+        // Only internal, fixed table names are passed here; never user input.
+        db.execSQL("CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, ride_id INTEGER NOT NULL "
+                + "REFERENCES rides(id), applicant_id TEXT NOT NULL, created_at INTEGER NOT NULL, "
+                + "status TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','NOT_SELECTED','WITHDRAWN')), "
+                + "UNIQUE (ride_id, applicant_id))");
+    }
+
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (newVersion != 5 || oldVersion < 1 || oldVersion > 4) {
+        if (newVersion != 6 || oldVersion < 1 || oldVersion > 5) {
             throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
         }
-        if (oldVersion == 1) migrateLegacyRides(db);
+        if (!hasRideColumn(db, "owner_id")) {
+            // The original and management-only schemas both derive the owner from the plan.
+            migrateLegacyRides(db, hasRideColumn(db, "cancelled"));
+            addRidePreferences(db);
+            addDemoColumn(db);
+            addGroupColumn(db);
+            return;
+        }
         if (oldVersion < 3) addRidePreferences(db);
         if (oldVersion < 4) addDemoColumn(db);
-        addGroupColumn(db);
+        if (oldVersion < 5) addGroupColumn(db);
+        db.execSQL("ALTER TABLE rides ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0,1))");
+        db.execSQL("ALTER TABLE applications RENAME TO applications_legacy");
+        createApplications(db);
+        copyLegacyApplications(db);
+        db.execSQL("CREATE INDEX applications_applicant_idx ON applications(applicant_id)");
+    }
+
+    private static boolean hasRideColumn(SQLiteDatabase db, String column) {
+        try (Cursor rows = db.rawQuery("PRAGMA table_info(rides)", null)) {
+            int name = rows.getColumnIndexOrThrow("name");
+            while (rows.moveToNext()) if (column.equals(rows.getString(name))) return true;
+            return false;
+        }
     }
 
     private static void addGroupColumn(SQLiteDatabase db) {
@@ -89,20 +122,27 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         db.execSQL("ALTER TABLE rides ADD COLUMN ride_note TEXT NOT NULL DEFAULT ''");
     }
 
-    private static void migrateLegacyRides(SQLiteDatabase db) {
-        db.execSQL("ALTER TABLE applications RENAME TO applications_v1");
-        db.execSQL("ALTER TABLE rides RENAME TO rides_v1");
+    private static void migrateLegacyRides(SQLiteDatabase db, boolean hasManagement) {
+        db.execSQL("ALTER TABLE applications RENAME TO applications_legacy");
+        db.execSQL("ALTER TABLE rides RENAME TO rides_legacy");
         createRideTables(db);
+        String latest = hasManagement ? "MAX(r.departure_at, r.latest_departure_at)" : "r.departure_at";
+        String cancelled = hasManagement ? "r.cancelled" : "0";
         db.execSQL("INSERT INTO rides (id, plan_id, owner_id, origin_id, place_id, departure_at, "
-                        + "latest_departure_at, meeting_point, capacity) "
+                        + "latest_departure_at, meeting_point, capacity, cancelled) "
                         + "SELECT r.id, r.plan_id, p.user_id, ?, p.place_id, r.departure_at, "
-                        + "r.departure_at, r.meeting_point, r.capacity FROM rides_v1 r JOIN plans p ON p.id = r.plan_id",
+                        + latest + ", r.meeting_point, r.capacity, " + cancelled
+                        + " FROM rides_legacy r JOIN plans p ON p.id = r.plan_id",
                 new Object[]{Catalog.CAMPUS_ID});
-        db.execSQL("INSERT INTO applications (id, ride_id, applicant_id, created_at, status) "
-                + "SELECT id, ride_id, applicant_id, created_at, status FROM applications_v1");
-        db.execSQL("DROP TABLE applications_v1");
-        db.execSQL("DROP TABLE rides_v1");
+        copyLegacyApplications(db);
+        db.execSQL("DROP TABLE rides_legacy");
         createRideIndexes(db);
+    }
+
+    private static void copyLegacyApplications(SQLiteDatabase db) {
+        db.execSQL("INSERT INTO applications (id, ride_id, applicant_id, created_at, status) "
+                + "SELECT id, ride_id, applicant_id, created_at, status FROM applications_legacy");
+        db.execSQL("DROP TABLE applications_legacy");
     }
 
     public <T> T transaction(Supplier<T> operation) {
@@ -196,7 +236,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     public List<Ride> upcomingRides(long now, String placeId, Long start, Long end) {
-        StringBuilder filter = new StringBuilder(" WHERE r.latest_departure_at > ?");
+        StringBuilder filter = new StringBuilder(" WHERE r.cancelled = 0 AND r.latest_departure_at > ?");
         List<String> args = new ArrayList<>();
         args.add(number(now));
         if (placeId != null) {
@@ -271,6 +311,17 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         updatePending("ride_id = ?", number(rideId), Status.NOT_SELECTED);
     }
 
+    public void cancelRide(long rideId) {
+        ContentValues changes = new ContentValues();
+        changes.put("cancelled", 1);
+        getWritableDatabase().update("rides", changes, "id = ? AND cancelled = 0",
+                new String[]{number(rideId)});
+    }
+
+    public void withdrawApplication(long applicationId) {
+        updatePending("id = ?", number(applicationId), Status.WITHDRAWN);
+    }
+
     private void updatePending(String match, String value, Status status) {
         ContentValues changes = new ContentValues();
         changes.put("status", status.name());
@@ -294,7 +345,8 @@ public final class CarpoolStore extends SQLiteOpenHelper {
                 new RidePreferences(RidePreferences.Window.valueOf(string(row, "window_preference")),
                         RidePreferences.Air.valueOf(string(row, "air_preference")),
                         RidePreferences.Luggage.valueOf(string(row, "luggage_preference")), string(row, "ride_note")),
-                integer(row, "is_demo") == 1, (int) integer(row, "group_size"));
+                integer(row, "is_demo") == 1, (int) integer(row, "group_size"),
+                integer(row, "cancelled") != 0);
     }
 
     private static Application readApplication(Cursor row) {
