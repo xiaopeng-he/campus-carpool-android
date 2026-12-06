@@ -51,6 +51,15 @@ public final class Session {
         preferences.edit().putString("profile_theme_" + active(), theme).apply();
     }
 
+    public String displayNameFor(String account) {
+        if (!"demo_a".equals(account) && !"demo_b".equals(account)) return displayName(account);
+        return preferences.getString("nickname_" + account, displayName(account));
+    }
+
+    public void setNickname(String nickname) {
+        preferences.edit().putString("nickname_" + active(), nickname).apply();
+    }
+
     public static String displayName(String userId) {
         if ("demo_a".equals(userId)) return "同学 A";
         if ("demo_b".equals(userId)) return "同学 B";

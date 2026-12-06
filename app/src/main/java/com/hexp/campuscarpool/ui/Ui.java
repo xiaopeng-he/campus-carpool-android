@@ -155,6 +155,40 @@ final class Ui {
         return button;
     }
 
+    static void choose(Activity activity, String title, String[] options, int selected,
+                       java.util.function.IntConsumer picked) {
+        android.app.Dialog dialog = new android.app.Dialog(activity);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = card(activity, SURFACE);
+        heading(panel, title);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        LinearLayout choices = column(activity);
+        for (int i = 0; i < options.length; i++) {
+            int index = i;
+            Button choice = button(activity, options[i], i == selected, view -> {
+                dialog.dismiss();
+                picked.accept(index);
+            });
+            choice.setSelected(i == selected);
+            choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            add(choices, choice, 6);
+        }
+        scroll.addView(choices);
+        int limit = activity.getResources().getDisplayMetrics().heightPixels / 2;
+        int estimatedHeight = dp(activity, 54 * options.length);
+        add(panel, scroll, 8);
+        if (estimatedHeight > limit) {
+            scroll.getLayoutParams().height = limit;
+        }
+        add(panel, button(activity, "取消", false, view -> dialog.dismiss()), 10);
+        dialog.setContentView(panel);
+        dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        dialog.show();
+        int width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 40),
+                dp(activity, 460));
+        dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
     static void styleButton(Button button, boolean primary) {
         Context context = button.getContext();
         button.setBackground(surface(context, primary ? GREEN : SURFACE, 14, primary ? 0 : OUTLINE));

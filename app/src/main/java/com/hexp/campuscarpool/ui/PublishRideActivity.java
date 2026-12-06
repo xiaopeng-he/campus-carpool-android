@@ -1,6 +1,5 @@
 package com.hexp.campuscarpool.ui;
 
-import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 import android.os.Bundle;
 import android.text.InputType;
@@ -18,6 +17,7 @@ import com.hexp.campuscarpool.domain.RidePreferences.Luggage;
 import com.hexp.campuscarpool.domain.RidePreferences.Window;
 import com.hexp.campuscarpool.domain.RuleViolation;
 import com.hexp.campuscarpool.domain.TripTime;
+import com.hexp.campuscarpool.domain.TripRecords.Ride;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -40,6 +40,8 @@ public final class PublishRideActivity extends BaseActivity {
     private Button latest;
     private EditText meeting;
     private Button seats;
+    private Button people;
+    private boolean preferencesOpen;
     private EditText note;
     private Window window = Window.DISCUSS;
     private Air air = Air.DISCUSS;
@@ -50,6 +52,7 @@ public final class PublishRideActivity extends BaseActivity {
         super.onCreate(previous);
         if (!requireSession()) return;
         if (previous != null) {
+            preferencesOpen = previous.getBoolean("preferencesOpen");
             originId = previous.getString("origin");
             placeId = previous.getString("destination");
             window = Window.valueOf(previous.getString("window", Window.DISCUSS.name()));
@@ -82,15 +85,29 @@ public final class PublishRideActivity extends BaseActivity {
         Ui.caption(form, "北京时间，24 小时制。两个时间可相同。");
         meeting = Ui.field(form, R.id.meeting_point, "集合点", "填写 1 至 60 字",
                 InputType.TYPE_CLASS_TEXT, 256);
-        seats = pickerField(form, R.id.publish_seats, "空位数（人）", "选择 1 至 3 人", this::chooseSeats);
+        people = pickerField(form, R.id.publish_people, "同行人数（含自己）", "选择人数",
+                field -> chooseCount(field, "同行人数", SEAT_OPTIONS));
+        seats = pickerField(form, R.id.publish_seats, "需要占座", "选择座位数",
+                field -> chooseCount(field, "需要占座", new String[]{"1 座", "2 座", "3 座"}));
+        Ui.caption(form, "按 4 个乘客座位计算。若行李需要额外占座，请一并计入。");
 
         LinearLayout preferences = Ui.card(this, Ui.SURFACE);
-        Ui.heading(preferences, "同行偏好（选填）");
-        preferenceField(preferences, "车窗", Window.values(), window, value -> window = value);
-        preferenceField(preferences, "空调", Air.values(), air, value -> air = value);
-        preferenceField(preferences, "我的行李", Luggage.values(), luggage, value -> luggage = value);
-        note = Ui.field(preferences, R.id.publish_ride_note, "同行备注", "例如：赶火车，希望准时出发",
+        LinearLayout preferenceFields = Ui.column(this);
+        boolean hasChoice = window != Window.DISCUSS || air != Air.DISCUSS || luggage != Luggage.DISCUSS;
+        preferencesOpen |= hasChoice;
+        preferenceFields.setVisibility(preferencesOpen ? View.VISIBLE : View.GONE);
+        Ui.add(preferences, Ui.button(this, preferencesOpen ? "收起同行偏好" : "添加同行偏好（选填）",
+                false, view -> {
+                    preferencesOpen = !preferencesOpen;
+                    preferenceFields.setVisibility(preferencesOpen ? View.VISIBLE : View.GONE);
+                    ((Button) view).setText(preferencesOpen ? "收起同行偏好" : "添加同行偏好（选填）");
+                }), 0);
+        preferenceField(preferenceFields, "车窗", Window.values(), window, value -> window = value);
+        preferenceField(preferenceFields, "空调", Air.values(), air, value -> air = value);
+        preferenceField(preferenceFields, "我的行李", Luggage.values(), luggage, value -> luggage = value);
+        note = Ui.field(preferenceFields, R.id.publish_ride_note, "同行备注", "例如：赶火车，希望准时出发",
                 InputType.TYPE_CLASS_TEXT, 256);
+        Ui.add(preferences, preferenceFields, 0);
         Ui.block(content, preferences);
 
         LinearLayout actions = findViewById(R.id.detail_actions);
@@ -100,6 +117,7 @@ public final class PublishRideActivity extends BaseActivity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putBoolean("preferencesOpen", preferencesOpen);
         state.putString("origin", originId);
         state.putString("destination", placeId);
         state.putString("window", window.name());
@@ -111,17 +129,15 @@ public final class PublishRideActivity extends BaseActivity {
             LinearLayout form, String label, T[] options, T selected, Consumer<T> update) {
         String[] labels = new String[options.length];
         for (T choice : options) labels[choice.ordinal()] = choice.label();
-        Button field = pickerField(form, View.generateViewId(), label, "", button -> {
+        Button field = pickerField(form, View.generateViewId(), label, "选择" + label, button -> {
             int checked = java.util.Arrays.asList(labels).indexOf(text(button));
-            new AlertDialog.Builder(this).setTitle(label)
-                    .setSingleChoiceItems(labels, checked, (dialog, index) -> {
-                        update.accept(options[index]);
-                        button.setText(labels[index]);
-                        dialog.dismiss();
-                    }).setNegativeButton("取消", null).show();
+            Ui.choose(this, label, labels, checked, index -> {
+                update.accept(options[index]);
+                button.setText(index == 0 ? "" : labels[index]);
+            });
         });
         field.setSaveEnabled(false);
-        field.setText(selected.label());
+        if (selected.ordinal() != 0) field.setText(selected.label());
     }
 
     private Button pickerField(LinearLayout form, int id, String label, String hint,
@@ -135,7 +151,8 @@ public final class PublishRideActivity extends BaseActivity {
             choose.accept((Button) view);
         });
         field.setId(id);
-        field.setHint(hint);
+        field.setHint(hint + "  ›");
+        field.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
         field.setHintTextColor(Ui.MUTED);
         field.setFreezesText(true);
         Ui.add(form, field, 4);
@@ -154,14 +171,12 @@ public final class PublishRideActivity extends BaseActivity {
                 initial.getHour(), initial.getMinute(), true).show();
     }
 
-    private void chooseSeats(Button field) {
-        int selected = text(field).isEmpty() ? -1 : Integer.parseInt(text(field)) - 1;
-        new AlertDialog.Builder(this).setTitle("选择空位数")
-                .setSingleChoiceItems(SEAT_OPTIONS, selected, (dialog, index) -> {
-                    field.setText(Integer.toString(index + 1));
-                    dialog.dismiss();
-                })
-                .setNegativeButton("取消", null).show();
+    private void chooseCount(Button field, String title, String[] options) {
+        Ui.choose(this, title, options, count(field) - 1, index -> field.setText(Integer.toString(index + 1)));
+    }
+
+    private static int count(Button field) {
+        return text(field).isEmpty() ? 0 : Integer.parseInt(text(field));
     }
 
     private Button placeField(LinearLayout form, String label, String id, boolean isOrigin) {
@@ -175,15 +190,17 @@ public final class PublishRideActivity extends BaseActivity {
         Ui.hideKeyboard(this);
         String[] names = new String[places.size()];
         for (int i = 0; i < places.size(); i++) names[i] = places.get(i).name();
-        new AlertDialog.Builder(this).setTitle("选择" + label)
-                .setItems(names, (dialog, index) -> {
-                    String id = places.get(index).id();
-                    if (isOrigin) originId = id;
-                    else placeId = id;
-                    button.setText(placeLabel(label, id));
-                    button.setError(null);
-                })
-                .setNegativeButton("取消", null).show();
+        int checked = -1;
+        String selected = isOrigin ? originId : placeId;
+        for (int i = 0; i < places.size(); i++) {
+            if (places.get(i).id().equals(selected)) checked = i;
+        }
+        Ui.choose(this, "选择" + label, names, checked, index -> {
+            String id = places.get(index).id();
+            if (isOrigin) originId = id;
+            else placeId = id;
+            button.setText(placeLabel(label, id));
+        });
     }
 
     private static String placeLabel(String label, String id) {
@@ -192,10 +209,17 @@ public final class PublishRideActivity extends BaseActivity {
 
     private void submit(Button button) {
         if (saving || !requireSession()) return;
+        int group = count(people);
+        int occupied = count(seats);
+        if (group == 0 || occupied == 0 || occupied < group) {
+            message(group == 0 ? "请选择同行人数。" : occupied == 0 ? "请选择需要占座数。"
+                    : "占座数不能少于同行人数。");
+            return;
+        }
         PublishForm.Values values;
         try {
             values = PublishForm.read(originId, placeId, text(date), text(earliest), text(latest),
-                    text(meeting), text(seats), System.currentTimeMillis());
+                    text(meeting), Integer.toString(Ride.PASSENGER_SEATS - occupied), System.currentTimeMillis());
         } catch (PublishForm.Invalid invalid) {
             TextView field = switch (invalid.field) {
                 case ORIGIN -> origin;
@@ -219,8 +243,7 @@ public final class PublishRideActivity extends BaseActivity {
         try {
             preferences = new RidePreferences(window, air, luggage, text(note));
         } catch (RuleViolation invalid) {
-            note.requestFocus();
-            note.setError(invalid.getMessage());
+            message(invalid.getMessage());
             return;
         }
 
@@ -228,8 +251,8 @@ public final class PublishRideActivity extends BaseActivity {
         saving = true;
         button.setEnabled(false);
         button.setText("正在发布…");
-        query(service -> service.publishRide(values.originId(), values.placeId(), values.departureAt(),
-                values.latestDepartureAt(), values.meetingPoint(), values.capacity(), preferences), rideId -> {
+        query(service -> service.publishGroupRide(values.originId(), values.placeId(), values.departureAt(),
+                values.latestDepartureAt(), values.meetingPoint(), group, occupied, preferences), rideId -> {
             setResult(RESULT_OK);
             finish();
         }, error -> {

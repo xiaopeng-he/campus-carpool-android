@@ -61,6 +61,21 @@ public final class CarpoolService {
 
     public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
                             String meetingPoint, int capacity, RidePreferences preferences) {
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint, capacity,
+                preferences, 0);
+    }
+
+    public long publishGroupRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                                 String meetingPoint, int people, int occupied, RidePreferences preferences) {
+        if (people < 1 || occupied < people || occupied >= Ride.PASSENGER_SEATS) {
+            throw new RuleViolation("占座数须不少于同行人数，并至少留一个座位。");
+        }
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint,
+                Ride.PASSENGER_SEATS - occupied, preferences, people);
+    }
+
+    private long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                             String meetingPoint, int capacity, RidePreferences preferences, int people) {
         Catalog.ridePlace(originId);
         Catalog.ridePlace(placeId);
         if (originId.equals(placeId)) throw new RuleViolation("出发地和目的地不能相同。");
@@ -71,6 +86,10 @@ public final class CarpoolService {
         String meeting = validateRecruitment(meetingPoint, capacity);
         return store.transaction(() -> {
             requireFuture(departureAt);
+            if (people > 0) {
+                return store.insertGroupRide(userId, originId, placeId, departureAt, latestDepartureAt,
+                        meeting, capacity, preferences, people);
+            }
             return store.insertRide(0, userId, originId, placeId,
                     departureAt, latestDepartureAt, meeting, capacity, preferences);
         });

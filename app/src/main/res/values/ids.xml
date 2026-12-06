@@ -21,4 +21,5 @@
     <item name="publish_latest" type="id" />
     <item name="publish_seats" type="id" />
     <item name="publish_ride_note" type="id" />
+    <item name="publish_people" type="id" />
 </resources>

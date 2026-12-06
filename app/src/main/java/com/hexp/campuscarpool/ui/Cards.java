@@ -65,6 +65,7 @@ final class Cards {
         Ui.add(card, Ui.text(context, TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt()),
                 15, Ui.INK, true), 9);
         Ui.caption(card, "集合点  " + ride.meetingPoint());
+        if (ride.groupSize() > 0) Ui.caption(card, "发起方 " + ride.groupSize() + " 人，占 " + ride.occupiedSeats() + " 座");
         String preferences = ride.preferences().summary();
         if (!preferences.isEmpty()) {
             Ui.add(card, Ui.badge(context, preferences, Ui.SAGE, Ui.FOREST), 8);
@@ -75,7 +76,7 @@ final class Cards {
             note.setEllipsize(android.text.TextUtils.TruncateAt.END);
         }
         LinearLayout info = Ui.row(context);
-        Ui.weight(info, Ui.text(context, "发起人  " + Session.displayName(ride.ownerId()), 13, Ui.MUTED, false));
+        Ui.weight(info, Ui.text(context, "发起人  " + new Session(context).displayNameFor(ride.ownerId()), 13, Ui.MUTED, false));
         TextView capacity = Ui.text(context, "剩余 " + ride.remaining() + " 人", 14, Ui.GREEN, true);
         capacity.setGravity(Gravity.END);
         Ui.fit(info, capacity);

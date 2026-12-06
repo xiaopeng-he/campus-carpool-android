@@ -141,6 +141,18 @@ public final class CarpoolTransactionTest {
         assertEquals(1, a.getRide(ride.id()).remaining());
     }
 
+    @Test public void oneTravelerCanReserveTwoSeatsForLuggage() {
+        CarpoolService owner = as("demo_a");
+        long id = owner.publishGroupRide("fengtai", "west", departure, departure, "东门",
+                1, 2, RidePreferences.NONE);
+        var ride = owner.getRide(id);
+        assertEquals(1, ride.groupSize());
+        assertEquals(2, ride.occupiedSeats());
+        assertEquals(2, ride.remaining());
+        assertThrows(RuleViolation.class, () -> owner.publishGroupRide("fengtai", "west", departure,
+                departure, "东门", 2, 1, RidePreferences.NONE));
+    }
+
     private CarpoolService as(String id) {
         return new CarpoolService(store, id, clock);
     }

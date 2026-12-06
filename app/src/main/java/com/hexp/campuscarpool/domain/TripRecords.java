@@ -17,7 +17,10 @@ public final class TripRecords {
 
     public record Ride(long id, long planId, String ownerId, String originId, String placeId,
                        long departureAt, long latestDepartureAt,
-                       String meetingPoint, int capacity, int confirmed, RidePreferences preferences, boolean demo) {
+                       String meetingPoint, int capacity, int confirmed, RidePreferences preferences, boolean demo, int groupSize) {
+        public static final int PASSENGER_SEATS = 4;
+
+        public int occupiedSeats() { return PASSENGER_SEATS - capacity; }
         public int remaining() { return capacity - confirmed; }
 
         public String label(long now) {

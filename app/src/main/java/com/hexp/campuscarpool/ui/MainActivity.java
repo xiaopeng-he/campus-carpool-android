@@ -41,8 +41,10 @@ public final class MainActivity extends BaseActivity {
     private static final int PLACES = 1;
     private static final int MINE = 2;
     private static final int PUBLISH_RIDE = 1;
+    private static final int PICK_AVATAR = 2;
     private final Button[] navigation = new Button[3];
     private LinearLayout content;
+    private Button accountButton;
     private ScrollView scroll;
     private int tab = RIDES;
     private int revision;
@@ -85,6 +87,9 @@ public final class MainActivity extends BaseActivity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_AVATAR && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            saveAvatar(data.getData());
+        }
         if (requestCode == PUBLISH_RIDE && resultCode == RESULT_OK) {
             destination = null;
             date = null;
@@ -113,11 +118,12 @@ public final class MainActivity extends BaseActivity {
         TextView brand = Ui.text(this, "校园拼车", 23, Ui.INK, true);
         brand.setAccessibilityHeading(true);
         Ui.weight(header, brand);
-        String label = Session.displayName(session.active());
+        String label = session.displayNameFor(session.active());
         Button account = Ui.button(this, label, false, view -> showAccountSwitch());
         account.setId(R.id.account_action);
         account.setContentDescription(getString(R.string.switch_account_description, label));
         Ui.fit(header, account);
+        accountButton = account;
     }
 
     private void showAccountSwitch() {
@@ -173,6 +179,7 @@ public final class MainActivity extends BaseActivity {
             button.setCompoundDrawableTintList(ColorStateList.valueOf(active ? Ui.GREEN : Ui.MUTED));
         }
         content.removeAllViews();
+        findViewById(R.id.main_root).setBackgroundColor(Ui.PAPER);
         switch (tab) {
             case RIDES -> rides(ticket);
             case PLACES -> places();
@@ -508,6 +515,11 @@ public final class MainActivity extends BaseActivity {
         for (ProfileTheme option : ProfileTheme.values()) {
             if (option.name().equals(session.profileTheme())) theme = option;
         }
+        android.graphics.drawable.Drawable photo = getDrawable(R.drawable.campus_profile_wallpaper);
+        android.graphics.drawable.Drawable wash = new android.graphics.drawable.ColorDrawable(
+                (theme.pale & 0x00ffffff) | 0xd3000000);
+        findViewById(R.id.main_root).setBackground(
+                new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{photo, wash}));
         FrameLayout banner = profileBanner(theme);
         content.addView(banner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 136)));
         LinearLayout shortcuts = Ui.row(this);
@@ -523,6 +535,12 @@ public final class MainActivity extends BaseActivity {
         ProfileTheme current = theme;
         Ui.weight(shortcuts, Ui.button(this, "更换主题", false, view -> chooseProfileTheme(current)));
         Ui.block(content, shortcuts);
+        LinearLayout edit = Ui.row(this);
+        Ui.weight(edit, Ui.button(this, "更换头像", false, view -> chooseAvatar()));
+        View editGap = new View(this);
+        edit.addView(editGap, new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
+        Ui.weight(edit, Ui.button(this, "修改昵称", false, view -> editNickname()));
+        Ui.block(content, edit);
 
         LinearLayout records = Ui.column(this);
         Ui.block(content, records);
@@ -543,11 +561,24 @@ public final class MainActivity extends BaseActivity {
         avatar.setGravity(Gravity.CENTER);
         avatar.setBackground(Ui.shape(this, theme.pale, 28, 0));
         int avatarSize = Ui.dp(this, 54);
-        identity.addView(avatar, new LinearLayout.LayoutParams(avatarSize, avatarSize));
+        ImageView portrait = new ImageView(this);
+        portrait.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        portrait.setBackground(Ui.shape(this, theme.pale, 28, 0));
+        portrait.setClipToOutline(true);
+        android.graphics.Bitmap image = android.graphics.BitmapFactory.decodeFile(avatarFile(session.active()).getPath());
+        View shown = avatar;
+        if (image != null) {
+            portrait.setImageBitmap(image);
+            shown = portrait;
+        }
+        shown.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        shown.setContentDescription("更换头像");
+        Ui.clickable(shown, view -> chooseAvatar());
+        identity.addView(shown, new LinearLayout.LayoutParams(avatarSize, avatarSize));
 
         LinearLayout info = Ui.column(this);
         Ui.pad(info, 12, 0);
-        TextView name = Ui.text(this, Session.displayName(session.active()), 25, Ui.WHITE, true);
+        TextView name = Ui.text(this, session.displayNameFor(session.active()), 25, Ui.WHITE, true);
         name.setAccessibilityHeading(true);
         Ui.add(info, name, 0);
         Ui.add(info, Ui.text(this, "丰台校区", 14, 0xffedf0f1, false), 3);
@@ -557,6 +588,73 @@ public final class MainActivity extends BaseActivity {
         layout.setMarginEnd(Ui.dp(this, 18));
         banner.addView(identity, layout);
         return banner;
+    }
+
+    private void editNickname() {
+        LinearLayout fields = Ui.card(this, Ui.SURFACE);
+        EditText input = Ui.field(fields, View.generateViewId(), "昵称", "输入 1 至 16 个字",
+                InputType.TYPE_CLASS_TEXT, 32);
+        input.setText(session.displayNameFor(session.active()));
+        input.setSelection(input.length());
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("修改昵称").setView(fields)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String nickname = input.getText().toString().trim();
+            if (nickname.isEmpty() || nickname.codePointCount(0, nickname.length()) > 16) {
+                input.setError("请输入 1 至 16 个字。");
+                return;
+            }
+            session.setNickname(nickname);
+            accountButton.setText(nickname);
+            accountButton.setContentDescription(getString(R.string.switch_account_description, nickname));
+            dialog.dismiss();
+            render(false);
+        });
+    }
+
+    private java.io.File avatarFile(String account) {
+        return new java.io.File(getFilesDir(), "avatar_" + account + ".png");
+    }
+
+    private void chooseAvatar() {
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*")
+                .addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(picker, PICK_AVATAR);
+    }
+
+    private void saveAvatar(android.net.Uri uri) {
+        String account = session.active();
+        if (account == null) return;
+        java.io.File path = avatarFile(account);
+        new Thread(() -> {
+            android.util.AtomicFile file = new android.util.AtomicFile(path);
+            java.io.FileOutputStream output = null;
+            boolean saved = false;
+            try {
+                android.graphics.ImageDecoder.Source source = android.graphics.ImageDecoder.createSource(
+                        getContentResolver(), uri);
+                android.graphics.Bitmap image = android.graphics.ImageDecoder.decodeBitmap(source,
+                        (decoder, info, ignored) -> {
+                            int edge = Math.max(info.getSize().getWidth(), info.getSize().getHeight());
+                            decoder.setTargetSampleSize(Math.max(1, (edge + 383) / 384));
+                            decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                        });
+                output = file.startWrite();
+                if (!image.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output)) {
+                    throw new java.io.IOException("Cannot encode avatar");
+                }
+                file.finishWrite(output);
+                saved = true;
+            } catch (java.io.IOException | RuntimeException failure) {
+                if (output != null) file.failWrite(output);
+            }
+            boolean success = saved;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || !account.equals(session.active())) return;
+                if (success) render(false);
+                else message("这张图片暂时无法读取，请换一张试试。");
+            });
+        }, "avatar-import").start();
     }
 
     private void chooseProfileTheme(ProfileTheme current) {

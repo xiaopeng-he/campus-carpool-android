@@ -25,7 +25,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
             + "AND a.status = 'CONFIRMED') AS confirmed FROM rides r";
 
     public CarpoolStore(Context context, String name) {
-        super(context.getApplicationContext(), name, null, 4);
+        super(context.getApplicationContext(), name, null, 5);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -43,6 +43,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         createRideIndexes(db);
         addRidePreferences(db);
         addDemoColumn(db);
+        addGroupColumn(db);
     }
 
     private static void createRideTables(SQLiteDatabase db) {
@@ -64,12 +65,17 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (newVersion != 4 || oldVersion < 1 || oldVersion > 3) {
+        if (newVersion != 5 || oldVersion < 1 || oldVersion > 4) {
             throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
         }
         if (oldVersion == 1) migrateLegacyRides(db);
         if (oldVersion < 3) addRidePreferences(db);
-        addDemoColumn(db);
+        if (oldVersion < 4) addDemoColumn(db);
+        addGroupColumn(db);
+    }
+
+    private static void addGroupColumn(SQLiteDatabase db) {
+        db.execSQL("ALTER TABLE rides ADD COLUMN group_size INTEGER NOT NULL DEFAULT 0");
     }
 
     private static void addDemoColumn(SQLiteDatabase db) {
@@ -145,18 +151,24 @@ public final class CarpoolStore extends SQLiteOpenHelper {
                            long departureAt, long latestDepartureAt, String meetingPoint, int capacity,
                            RidePreferences preferences) {
         return insertRide(planId, ownerId, originId, placeId, departureAt, latestDepartureAt, meetingPoint,
-                capacity, preferences, false);
+                capacity, preferences, false, 0);
+    }
+
+    public long insertGroupRide(String ownerId, String originId, String placeId, long earliest,
+                                long latest, String meeting, int capacity, RidePreferences preferences, int groupSize) {
+        return insertRide(0, ownerId, originId, placeId, earliest, latest, meeting, capacity,
+                preferences, false, groupSize);
     }
 
     public void insertDemoRide(String ownerId, long departureAt, long latestDepartureAt,
                                RidePreferences preferences) {
         insertRide(0, ownerId, Catalog.CAMPUS_ID, "west", departureAt, latestDepartureAt,
-                "校区东门", 2, preferences, true);
+                "校区东门", 2, preferences, true, 0);
     }
 
     private long insertRide(long planId, String ownerId, String originId, String placeId,
                             long departureAt, long latestDepartureAt, String meetingPoint, int capacity,
-                            RidePreferences preferences, boolean demo) {
+                            RidePreferences preferences, boolean demo, int groupSize) {
         ContentValues values = new ContentValues();
         if (planId == 0) values.putNull("plan_id");
         else values.put("plan_id", planId);
@@ -172,6 +184,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         values.put("luggage_preference", preferences.luggage().name());
         values.put("ride_note", preferences.note());
         values.put("is_demo", demo ? 1 : 0);
+        values.put("group_size", groupSize);
         return getWritableDatabase().insertOrThrow("rides", null, values);
     }
 
@@ -281,7 +294,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
                 new RidePreferences(RidePreferences.Window.valueOf(string(row, "window_preference")),
                         RidePreferences.Air.valueOf(string(row, "air_preference")),
                         RidePreferences.Luggage.valueOf(string(row, "luggage_preference")), string(row, "ride_note")),
-                integer(row, "is_demo") == 1);
+                integer(row, "is_demo") == 1, (int) integer(row, "group_size"));
     }
 
     private static Application readApplication(Cursor row) {

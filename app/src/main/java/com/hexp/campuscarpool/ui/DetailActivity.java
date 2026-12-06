@@ -367,8 +367,9 @@ public final class DetailActivity extends BaseActivity {
         Ui.heading(facts, "出行信息");
         if (ride.demo()) Ui.caption(facts, "演示行程，供两个本机账号练习申请与确认。");
         Ui.caption(facts, "集合点  " + ride.meetingPoint());
-        Ui.caption(facts, "发起人  " + Session.displayName(ride.ownerId()));
+        Ui.caption(facts, "发起人  " + session.displayNameFor(ride.ownerId()));
         Ui.add(facts, Ui.text(this, "剩余 " + ride.remaining() + " 人", 24, Ui.GREEN, true), 12);
+        if (ride.groupSize() > 0) Ui.caption(facts, "发起方 " + ride.groupSize() + " 人，占 " + ride.occupiedSeats() + " 座");
         Ui.caption(facts, "招募 " + ride.capacity() + " 人 · 已确认 " + ride.confirmed() + " 人");
         Ui.block(content, facts);
         String preferences = ride.preferences().summary();
@@ -405,7 +406,7 @@ public final class DetailActivity extends BaseActivity {
             return;
         }
         for (Application application : page.applications()) {
-            LinearLayout card = Cards.listCard(this, Session.displayName(application.applicantId()),
+            LinearLayout card = Cards.listCard(this, session.displayNameFor(application.applicantId()),
                     application.status().label(), application.status() == Status.CONFIRMED);
             Ui.caption(card, TripTime.display(application.createdAt()));
             if (upcoming && application.status() == Status.PENDING && page.ride().remaining() > 0) {
