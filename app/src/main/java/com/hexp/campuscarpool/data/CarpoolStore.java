@@ -23,7 +23,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
             + "AND a.status = 'CONFIRMED') AS confirmed FROM rides r JOIN plans p ON p.id = r.plan_id";
 
     public CarpoolStore(Context context, String name) {
-        super(context.getApplicationContext(), name, null, 1);
+        super(context.getApplicationContext(), name, null, 2);
     }
 
     @Override public void onConfigure(SQLiteDatabase db) {
@@ -38,18 +38,37 @@ public final class CarpoolStore extends SQLiteOpenHelper {
                 + "quote_cents INTEGER NOT NULL, quote_details TEXT NOT NULL)");
         db.execSQL("CREATE TABLE rides (id INTEGER PRIMARY KEY, plan_id INTEGER NOT NULL UNIQUE "
                 + "REFERENCES plans(id), departure_at INTEGER NOT NULL, meeting_point TEXT NOT NULL, "
-                + "capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 3))");
-        db.execSQL("CREATE TABLE applications (id INTEGER PRIMARY KEY, ride_id INTEGER NOT NULL "
-                + "REFERENCES rides(id), applicant_id TEXT NOT NULL, created_at INTEGER NOT NULL, "
-                + "status TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','NOT_SELECTED')), "
-                + "UNIQUE (ride_id, applicant_id))");
+                + "capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 3), "
+                + "latest_departure_at INTEGER NOT NULL DEFAULT 0, "
+                + "cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0,1)))");
+        createApplications(db, "applications");
         db.execSQL("CREATE INDEX plans_user_idx ON plans(user_id)");
         db.execSQL("CREATE INDEX rides_departure_idx ON rides(departure_at)");
         db.execSQL("CREATE INDEX applications_applicant_idx ON applications(applicant_id)");
     }
 
+    private static void createApplications(SQLiteDatabase db, String table) {
+        // Only internal, fixed table names are passed here; never user input.
+        db.execSQL("CREATE TABLE " + table + " (id INTEGER PRIMARY KEY, ride_id INTEGER NOT NULL "
+                + "REFERENCES rides(id), applicant_id TEXT NOT NULL, created_at INTEGER NOT NULL, "
+                + "status TEXT NOT NULL CHECK (status IN ('PENDING','CONFIRMED','NOT_SELECTED','WITHDRAWN')), "
+                + "UNIQUE (ride_id, applicant_id))");
+    }
+
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
+        if (oldVersion != 1 || newVersion != 2) {
+            throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
+        }
+        // SQLiteOpenHelper wraps this entire upgrade in one transaction.
+        db.execSQL("ALTER TABLE rides ADD COLUMN latest_departure_at INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("UPDATE rides SET latest_departure_at = departure_at");
+        db.execSQL("ALTER TABLE rides ADD COLUMN cancelled INTEGER NOT NULL DEFAULT 0 CHECK (cancelled IN (0,1))");
+        createApplications(db, "applications_v2");
+        db.execSQL("INSERT INTO applications_v2 (id,ride_id,applicant_id,created_at,status) "
+                + "SELECT id,ride_id,applicant_id,created_at,status FROM applications");
+        db.execSQL("DROP TABLE applications");
+        db.execSQL("ALTER TABLE applications_v2 RENAME TO applications");
+        db.execSQL("CREATE INDEX applications_applicant_idx ON applications(applicant_id)");
     }
 
     public <T> T transaction(Supplier<T> operation) {
@@ -95,9 +114,15 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     public long insertRide(long planId, long departureAt, String meetingPoint, int capacity) {
+        return insertRide(planId, departureAt, departureAt, meetingPoint, capacity);
+    }
+
+    public long insertRide(long planId, long departureAt, long latestDepartureAt,
+                           String meetingPoint, int capacity) {
         ContentValues values = new ContentValues();
         values.put("plan_id", planId);
         values.put("departure_at", departureAt);
+        values.put("latest_departure_at", latestDepartureAt);
         values.put("meeting_point", meetingPoint);
         values.put("capacity", capacity);
         return getWritableDatabase().insertOrThrow("rides", null, values);
@@ -111,7 +136,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     public List<Ride> upcomingRides(long now, String placeId, Long start, Long end) {
-        StringBuilder filter = new StringBuilder(" WHERE r.departure_at > ?");
+        StringBuilder filter = new StringBuilder(" WHERE r.cancelled = 0 AND r.latest_departure_at > ?");
         List<String> args = new ArrayList<>();
         args.add(number(now));
         if (placeId != null) {
@@ -186,6 +211,17 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         updatePending("ride_id = ?", number(rideId), Status.NOT_SELECTED);
     }
 
+    public void cancelRide(long rideId) {
+        ContentValues changes = new ContentValues();
+        changes.put("cancelled", 1);
+        getWritableDatabase().update("rides", changes, "id = ? AND cancelled = 0",
+                new String[]{number(rideId)});
+    }
+
+    public void withdrawApplication(long applicationId) {
+        updatePending("id = ?", number(applicationId), Status.WITHDRAWN);
+    }
+
     private void updatePending(String match, String value, Status status) {
         ContentValues changes = new ContentValues();
         changes.put("status", status.name());
@@ -203,7 +239,9 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     private static Ride readRide(Cursor row) {
         return new Ride(integer(row, "id"), integer(row, "plan_id"), string(row, "owner_id"),
                 string(row, "place_id"), integer(row, "departure_at"), string(row, "meeting_point"),
-                (int) integer(row, "capacity"), (int) integer(row, "confirmed"));
+                (int) integer(row, "capacity"), (int) integer(row, "confirmed"),
+                Math.max(integer(row, "departure_at"), integer(row, "latest_departure_at")),
+                integer(row, "cancelled") != 0);
     }
 
     private static Application readApplication(Cursor row) {
