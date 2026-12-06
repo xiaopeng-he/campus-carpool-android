@@ -105,9 +105,18 @@ public final class CarpoolService {
     }
 
     public List<Ride> searchRides(String placeId, LocalDate date) {
+        return searchRides(placeId, date, clock.millis());
+    }
+
+    public List<RideSearch.Match> searchMatchingRides(RideSearch.Criteria criteria) {
+        long now = clock.millis();
+        return RideSearch.match(searchRides(criteria.placeId(), criteria.date(), now), criteria, now);
+    }
+
+    private List<Ride> searchRides(String placeId, LocalDate date, long after) {
         Long start = date == null ? null : TripTime.instant(date.atStartOfDay());
         Long end = date == null ? null : TripTime.instant(date.plusDays(1).atStartOfDay());
-        return store.upcomingRides(clock.millis(), placeId, start, end);
+        return store.upcomingRides(after, placeId, start, end);
     }
 
     /** Adds a local practice ride only if this demo account has no upcoming peer rides. */

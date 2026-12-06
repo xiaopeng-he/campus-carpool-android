@@ -11,6 +11,7 @@ import android.widget.TextView;
 
 import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.Catalog;
+import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripTime;
 
@@ -58,12 +59,20 @@ final class Cards {
     }
 
     static LinearLayout ride(Context context, Ride ride, String tag) {
+        return ride(context, ride, tag, TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt()));
+    }
+
+    static LinearLayout match(Context context, Match match, String tag) {
+        return ride(context, match.ride(), tag,
+                "共同出发  " + TripTime.displayWindow(match.earliest(), match.latest()));
+    }
+
+    private static LinearLayout ride(Context context, Ride ride, String tag, String time) {
         String title = Catalog.ridePlace(ride.placeId()).name();
         LinearLayout card = listCard(context, title, tag, ride.remaining() > 0);
         if (ride.demo()) Ui.caption(card, "演示行程");
         Ui.caption(card, "出发地  " + Catalog.ridePlace(ride.originId()).name());
-        Ui.add(card, Ui.text(context, TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt()),
-                15, Ui.INK, true), 9);
+        Ui.add(card, Ui.text(context, time, 15, Ui.INK, true), 9);
         Ui.caption(card, "集合点  " + ride.meetingPoint());
         if (ride.groupSize() > 0) Ui.caption(card, "发起方 " + ride.groupSize() + " 人，占 " + ride.occupiedSeats() + " 座");
         String preferences = ride.preferences().summary();

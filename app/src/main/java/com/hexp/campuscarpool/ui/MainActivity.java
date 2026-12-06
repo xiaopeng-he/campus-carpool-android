@@ -18,7 +18,6 @@ import android.widget.ImageView;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -26,12 +25,15 @@ import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.RideSearch.Criteria;
+import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripTime;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -49,9 +51,12 @@ public final class MainActivity extends BaseActivity {
     private int tab = RIDES;
     private int revision;
     private int history = 0;
+    private String origin;
     private String destination;
     private LocalDate date;
-    private boolean seatsOnly;
+    private LocalTime earliest;
+    private LocalTime latest;
+    private int seats = 1;
     private boolean filtersOpen;
     private boolean favoritesOnly;
     private String keyword = "";
@@ -63,10 +68,15 @@ public final class MainActivity extends BaseActivity {
         if (previous != null) {
             tab = previous.getInt("tab");
             history = previous.getInt("history");
+            origin = previous.getString("origin");
             destination = previous.getString("destination");
             String savedDate = previous.getString("date");
             date = savedDate == null ? null : LocalDate.parse(savedDate);
-            seatsOnly = previous.getBoolean("seatsOnly");
+            if (previous.containsKey("earliest")) {
+                earliest = LocalTime.ofSecondOfDay(previous.getInt("earliest"));
+                latest = LocalTime.ofSecondOfDay(previous.getInt("latest"));
+            }
+            seats = previous.getInt("seats", 1);
             filtersOpen = previous.getBoolean("filtersOpen");
             keyword = previous.getString("keyword", "");
             category = previous.getString("category");
@@ -104,9 +114,14 @@ public final class MainActivity extends BaseActivity {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
         state.putInt("history", history);
+        state.putString("origin", origin);
         state.putString("destination", destination);
         state.putString("date", date == null ? null : date.toString());
-        state.putBoolean("seatsOnly", seatsOnly);
+        if (earliest != null) {
+            state.putInt("earliest", earliest.toSecondOfDay());
+            state.putInt("latest", latest.toSecondOfDay());
+        }
+        state.putInt("seats", seats);
         state.putBoolean("filtersOpen", filtersOpen);
         state.putString("keyword", keyword);
         state.putString("category", category);
@@ -204,10 +219,12 @@ public final class MainActivity extends BaseActivity {
         }));
         Ui.block(content, feedHeader);
 
-        List<String> activeFilters = new ArrayList<>(3);
-        if (destination != null) activeFilters.add(Catalog.ridePlace(destination).name());
+        List<String> activeFilters = new ArrayList<>();
+        if (origin != null) activeFilters.add("从" + Catalog.ridePlace(origin).name() + "出发");
+        if (destination != null) activeFilters.add("去" + Catalog.ridePlace(destination).name());
         if (date != null) activeFilters.add(Ui.dateLabel(date));
-        if (seatsOnly) activeFilters.add("有空位");
+        if (earliest != null) activeFilters.add(earliest + "–" + latest);
+        if (seats > 1) activeFilters.add("至少 " + seats + " 个空位");
         if (filtersOpen) Ui.add(content, rideFilters(), 6);
         else if (!activeFilters.isEmpty()) Ui.caption(content, "筛选条件  " + String.join(" · ", activeFilters));
 
@@ -215,42 +232,39 @@ public final class MainActivity extends BaseActivity {
         result.setId(R.id.ride_list);
         Ui.add(content, result, 4);
         Ui.caption(result, "正在读取拼车…");
-        String selectedPlace = destination;
-        LocalDate selectedDate = date;
-        boolean availableOnly = seatsOnly;
+        Criteria criteria = new Criteria(origin, destination, date, earliest, latest, seats);
         query(service -> {
             if (activeFilters.isEmpty()) service.ensurePracticeRide();
-            return service.searchRides(selectedPlace, selectedDate);
-        }, list -> {
+            return service.searchMatchingRides(criteria);
+        }, matches -> {
             if (ticket != revision) return;
             result.removeAllViews();
-            showRideFeed(result, list, availableOnly, !activeFilters.isEmpty());
+            showRideFeed(result, matches, !activeFilters.isEmpty());
         }, error -> showError(result, ticket, error));
     }
 
-    private void showRideFeed(LinearLayout result, List<Ride> rides, boolean availableOnly, boolean filtered) {
+    private void showRideFeed(LinearLayout result, List<Match> matches, boolean filtered) {
         List<Ride> mine = new ArrayList<>();
         boolean hasPeers = false;
         String account = session.active();
         long now = System.currentTimeMillis();
-        for (Ride ride : rides) {
-            if (availableOnly && ride.remaining() == 0) continue;
+        for (Match match : matches) {
+            Ride ride = match.ride();
             if (ride.ownerId().equals(account)) {
                 mine.add(ride);
             } else {
                 hasPeers = true;
-                LinearLayout card = Cards.ride(this, ride, ride.label(now));
+                LinearLayout card = Cards.match(this, match, ride.label(now));
                 View.OnClickListener details = view -> openDetail(DetailActivity.RIDE, ride.id());
                 Ui.clickable(card, details);
-                String action = ride.remaining() > 0 ? "查看与申请" : "查看详情";
-                Ui.add(card, Ui.button(this, action, false, details), 10);
+                Ui.add(card, Ui.button(this, "查看与申请", false, details), 10);
                 Ui.block(result, card);
             }
         }
 
         if (!hasPeers) {
             if (filtered) {
-                Ui.empty(result, "暂无符合条件的同学行程", "可以调整目的地、日期或空位条件。");
+                Ui.empty(result, "暂无符合条件的同学行程", "可以调整出发地、目的地、时段或空位条件。");
             } else {
                 Ui.empty(result, "暂无其他同学的行程", "有新行程时会在这里显示。");
             }
@@ -292,11 +306,14 @@ public final class MainActivity extends BaseActivity {
         TextView title = Ui.text(this, "筛选拼车", 19, Ui.INK, true);
         title.setAccessibilityHeading(true);
         Ui.weight(header, title);
-        if (destination != null || date != null || seatsOnly) {
+        if (origin != null || destination != null || date != null || seats > 1) {
             Button reset = Ui.button(this, "清除筛选", false, view -> {
+                origin = null;
                 destination = null;
                 date = null;
-                seatsOnly = false;
+                earliest = null;
+                latest = null;
+                seats = 1;
                 render(false);
             });
             reset.setTextSize(13);
@@ -304,14 +321,8 @@ public final class MainActivity extends BaseActivity {
         }
         Ui.add(filters, header, 0);
 
-        TextView placeLabel = Ui.text(this, "目的地", 14, Ui.INK, true);
-        placeLabel.setLabelFor(R.id.place_filter);
-        Ui.add(filters, placeLabel, 12);
-        String placeName = destination == null ? "全部目的地" : Catalog.ridePlace(destination).name();
-        Button place = Ui.button(this, placeName, false, view -> chooseDestination());
-        place.setId(R.id.place_filter);
-        if (destination != null) place.setBackgroundTintList(ColorStateList.valueOf(Ui.SAGE));
-        Ui.add(filters, place, 4);
+        Ui.add(filters, tripPlaceFilter(true), 8);
+        Ui.add(filters, tripPlaceFilter(false), 4);
 
         TextView dateLabel = Ui.text(this, "出发日期", 14, Ui.INK, true);
         Ui.add(filters, dateLabel, 12);
@@ -328,17 +339,31 @@ public final class MainActivity extends BaseActivity {
         calendar.setContentDescription(custom ? "出发日期，" + Ui.dateLabel(date) : "选择其他出发日期");
         Ui.add(filters, dates, 4);
 
-        Switch available = new Switch(this);
-        available.setText("只看有空位");
-        available.setTextColor(Ui.INK);
-        available.setMinHeight(Ui.dp(this, 48));
-        available.setChecked(seatsOnly);
-        available.setOnCheckedChangeListener((view, checked) -> {
-            seatsOnly = checked;
-            render(false);
+        String timeLabel = earliest == null ? "任意时段" : earliest + "–" + latest;
+        Button time = Ui.button(this, timeLabel, false, view -> {
+            if (date == null) Ui.pickDate(this, tomorrow, this::chooseSearchTime);
+            else chooseSearchTime(date);
         });
-        Ui.add(filters, available, 6);
+        time.setId(R.id.time_filter);
+        time.setContentDescription("出发时段 " + timeLabel);
+        Ui.add(filters, time, 8);
+
+        Button seatsButton = Ui.button(this, seats == 1 ? "仅看有空位" : "至少 " + seats + " 个空位",
+                false, view -> chooseSeats());
+        seatsButton.setId(R.id.seats_filter);
+        Ui.add(filters, seatsButton, 6);
         return filters;
+    }
+
+    private Button tripPlaceFilter(boolean choosingOrigin) {
+        String label = choosingOrigin ? "出发地" : "目的地";
+        String id = choosingOrigin ? origin : destination;
+        String name = id == null ? "全部" + label : Catalog.ridePlace(id).name();
+        Button button = Ui.button(this, name, false, view -> chooseTripPlace(choosingOrigin));
+        button.setId(choosingOrigin ? R.id.origin_filter : R.id.place_filter);
+        button.setContentDescription(label + " " + name);
+        if (id != null) button.setBackgroundTintList(ColorStateList.valueOf(Ui.SAGE));
+        return button;
     }
 
     private Button addDateOption(LinearLayout row, String label, boolean selected, View.OnClickListener click) {
@@ -354,21 +379,55 @@ public final class MainActivity extends BaseActivity {
 
     private void selectRideDate(LocalDate selected) {
         date = selected.equals(date) ? null : selected;
+        if (date == null) {
+            earliest = null;
+            latest = null;
+        }
         render(false);
     }
 
-    private void chooseDestination() {
+    private void chooseTripPlace(boolean choosingOrigin) {
         List<Catalog.Place> places = Catalog.ridePlaces();
+        String label = choosingOrigin ? "出发地" : "目的地";
+        String current = choosingOrigin ? origin : destination;
         String[] labels = new String[places.size() + 1];
-        labels[0] = "全部目的地";
-        for (int i = 0; i < places.size(); i++) labels[i + 1] = places.get(i).name();
+        labels[0] = "全部" + label;
         int selected = 0;
         for (int i = 0; i < places.size(); i++) {
-            if (places.get(i).id().equals(destination)) selected = i + 1;
+            labels[i + 1] = places.get(i).name();
+            if (places.get(i).id().equals(current)) selected = i + 1;
         }
-        new AlertDialog.Builder(this).setTitle("选择目的地")
+        new AlertDialog.Builder(this).setTitle("选择" + label)
                 .setSingleChoiceItems(labels, selected, (dialog, index) -> {
-                    destination = index == 0 ? null : places.get(index - 1).id();
+                    String chosen = index == 0 ? null : places.get(index - 1).id();
+                    if (choosingOrigin) origin = chosen;
+                    else destination = chosen;
+                    dialog.dismiss();
+                    render(false);
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void chooseSearchTime(LocalDate selectedDate) {
+        LocalTime initialStart = earliest == null ? LocalTime.of(14, 0) : earliest;
+        LocalTime initialEnd = latest == null ? LocalTime.of(15, 0) : latest;
+        Ui.pickTime(this, "开始时间", initialStart, start -> Ui.pickTime(this, "结束时间",
+                initialEnd.isBefore(start) ? start : initialEnd, end -> {
+                    if (end.isBefore(start)) {
+                        message("最晚出发时间须等于或晚于最早出发时间。");
+                        return;
+                    }
+                    date = selectedDate;
+                    earliest = start;
+                    latest = end;
+                    render(false);
+                }));
+    }
+
+    private void chooseSeats() {
+        String[] labels = {"仅看有空位", "至少 2 个空位", "至少 3 个空位"};
+        new AlertDialog.Builder(this).setTitle("所需空位")
+                .setSingleChoiceItems(labels, seats - 1, (dialog, index) -> {
+                    seats = index + 1;
                     dialog.dismiss();
                     render(false);
                 }).setNegativeButton("取消", null).show();

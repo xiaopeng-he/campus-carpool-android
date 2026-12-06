@@ -20,6 +20,12 @@ public final class TripRecords {
                        String meetingPoint, int capacity, int confirmed, RidePreferences preferences, boolean demo, int groupSize) {
         public static final int PASSENGER_SEATS = 4;
 
+        public Ride(long id, long planId, String ownerId, String placeId, long departureAt,
+                    String meetingPoint, int capacity, int confirmed) {
+            this(id, planId, ownerId, Catalog.CAMPUS_ID, placeId, departureAt, departureAt,
+                    meetingPoint, capacity, confirmed, RidePreferences.NONE, false, 0);
+        }
+
         public int occupiedSeats() { return PASSENGER_SEATS - capacity; }
         public int remaining() { return capacity - confirmed; }
 
