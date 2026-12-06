@@ -489,20 +489,16 @@ public final class MainActivity extends BaseActivity {
     }
 
     private enum ProfileTheme {
-        FOREST("松林绿", 0xeb123c30, 0x44123c30, 0xffdbeee1, 0xff194c3d),
-        BLUE("夜航蓝", 0xec14254a, 0x40152548, 0xffdfe8ff, 0xff223e73),
-        AMBER("暖灯琥珀", 0xee4a281d, 0x484a281d, 0xffffe6cb, 0xff704126);
+        FOREST("松林绿", 0xffdbeee1, 0xff194c3d),
+        BLUE("夜航蓝", 0xffdfe8ff, 0xff223e73),
+        AMBER("暖灯琥珀", 0xffffe6cb, 0xff704126);
 
         final String label;
-        final int shade;
-        final int edge;
         final int pale;
         final int ink;
 
-        ProfileTheme(String label, int shade, int edge, int pale, int ink) {
+        ProfileTheme(String label, int pale, int ink) {
             this.label = label;
-            this.shade = shade;
-            this.edge = edge;
             this.pale = pale;
             this.ink = ink;
         }
@@ -515,11 +511,7 @@ public final class MainActivity extends BaseActivity {
         for (ProfileTheme option : ProfileTheme.values()) {
             if (option.name().equals(session.profileTheme())) theme = option;
         }
-        android.graphics.drawable.Drawable photo = getDrawable(R.drawable.campus_profile_wallpaper);
-        android.graphics.drawable.Drawable wash = new android.graphics.drawable.ColorDrawable(
-                (theme.pale & 0x00ffffff) | 0xd3000000);
-        findViewById(R.id.main_root).setBackground(
-                new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{photo, wash}));
+        findViewById(R.id.main_root).setBackground(new CampusBackdrop(theme.pale, theme.ink, false));
         FrameLayout banner = profileBanner(theme);
         content.addView(banner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 136)));
         LinearLayout shortcuts = Ui.row(this);
@@ -554,7 +546,9 @@ public final class MainActivity extends BaseActivity {
     }
 
     private FrameLayout profileBanner(ProfileTheme theme) {
-        FrameLayout banner = Cards.photoPanel(this, R.drawable.campus_profile_banner, theme.shade, theme.edge);
+        FrameLayout banner = new FrameLayout(this);
+        banner.setBackground(new CampusBackdrop(theme.pale, theme.ink, true));
+        banner.setClipToOutline(true);
         LinearLayout identity = Ui.row(this);
         TextView avatar = Ui.text(this, "demo_a".equals(session.active()) ? "A" : "B", 26, theme.ink, true);
         avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
