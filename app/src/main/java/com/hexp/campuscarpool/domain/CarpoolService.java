@@ -43,22 +43,107 @@ public final class CarpoolService {
     }
 
     public long publishRide(long planId, long departureAt, String meetingPoint, int capacity) {
-        String meeting = meetingPoint == null ? "" : meetingPoint.trim();
-        if (meeting.isEmpty() || meeting.length() > 60) {
-            throw new RuleViolation("请输入 1 至 60 字的集合点。");
-        }
-        if (capacity < 1 || capacity > 3) throw new RuleViolation("招募人数须为 1 至 3 人。");
+        return publishRide(planId, departureAt, departureAt, meetingPoint, capacity);
+    }
+
+    public long publishRide(long planId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity) {
+        validateDepartureWindow(departureAt, latestDepartureAt);
+        String meeting = validateRecruitment(meetingPoint, capacity);
         return store.transaction(() -> {
             requireFuture(departureAt);
-            if (getMyPlan(planId).rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
-            return store.insertRide(planId, departureAt, meeting, capacity);
+            Plan plan = getMyPlan(planId);
+            if (plan.rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
+            return store.insertRide(planId, userId, Catalog.CAMPUS_ID, plan.placeId(),
+                    departureAt, latestDepartureAt, meeting, capacity, RidePreferences.NONE);
         });
     }
 
+    public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity) {
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint, capacity,
+                RidePreferences.NONE);
+    }
+
+    public long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                            String meetingPoint, int capacity, RidePreferences preferences) {
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint, capacity,
+                preferences, 0);
+    }
+
+    public long publishGroupRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                                 String meetingPoint, int people, int occupied, RidePreferences preferences) {
+        if (people < 1 || occupied < people || occupied >= Ride.PASSENGER_SEATS) {
+            throw new RuleViolation("占座数须不少于同行人数，并至少留一个座位。");
+        }
+        return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint,
+                Ride.PASSENGER_SEATS - occupied, preferences, people);
+    }
+
+    private long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                             String meetingPoint, int capacity, RidePreferences preferences, int people) {
+        Catalog.ridePlace(originId);
+        Catalog.ridePlace(placeId);
+        if (originId.equals(placeId)) throw new RuleViolation("出发地和目的地不能相同。");
+        validateDepartureWindow(departureAt, latestDepartureAt);
+        String meeting = validateRecruitment(meetingPoint, capacity);
+        return store.transaction(() -> {
+            requireFuture(departureAt);
+            if (people > 0) {
+                return store.insertGroupRide(userId, originId, placeId, departureAt, latestDepartureAt,
+                        meeting, capacity, preferences, people);
+            }
+            return store.insertRide(0, userId, originId, placeId,
+                    departureAt, latestDepartureAt, meeting, capacity, preferences);
+        });
+    }
+
+    private static String validateRecruitment(String meetingPoint, int capacity) {
+        String meeting = meetingPoint == null ? "" : meetingPoint.trim();
+        if (meeting.isEmpty() || meeting.codePointCount(0, meeting.length()) > 60) {
+            throw new RuleViolation("请输入 1 至 60 字的集合点。");
+        }
+        if (capacity < 1 || capacity > 3) throw new RuleViolation("招募人数须为 1 至 3 人。");
+        return meeting;
+    }
+
     public List<Ride> searchRides(String placeId, LocalDate date) {
+        return searchRides(placeId, date, clock.millis());
+    }
+
+    public List<RideSearch.Match> searchMatchingRides(RideSearch.Criteria criteria) {
+        long now = clock.millis();
+        return RideSearch.match(searchRides(criteria.placeId(), criteria.date(), now), criteria, now);
+    }
+
+    private List<Ride> searchRides(String placeId, LocalDate date, long after) {
         Long start = date == null ? null : TripTime.instant(date.atStartOfDay());
         Long end = date == null ? null : TripTime.instant(date.plusDays(1).atStartOfDay());
-        return store.upcomingRides(clock.millis(), placeId, start, end);
+        return store.upcomingRides(after, placeId, start, end);
+    }
+
+    /** Adds a local practice ride only if this demo account has no upcoming peer rides. */
+    public void ensurePracticeRide() {
+        String owner = switch (userId) {
+            case "demo_a" -> "demo_b";
+            case "demo_b" -> "demo_a";
+            default -> null;
+        };
+        if (owner == null || hasPeerRide()) return;
+        store.transaction(() -> {
+            if (!hasPeerRide()) {
+                LocalDate tomorrow = TripTime.local(clock.millis()).toLocalDate().plusDays(1);
+                store.insertDemoRide(owner, TripTime.instant(tomorrow.atTime(9, 0)),
+                        TripTime.instant(tomorrow.atTime(10, 0)),
+                        new RidePreferences(RidePreferences.Window.CLOSED, RidePreferences.Air.ON,
+                                RidePreferences.Luggage.SUITCASE, "赶火车，希望准时出发。"));
+            }
+            return null;
+        });
+    }
+
+    private boolean hasPeerRide() {
+        return searchRides(null, null).stream().anyMatch(ride -> !ride.ownerId().equals(userId));
     }
 
     public Ride getRide(long rideId) {
@@ -105,6 +190,7 @@ public final class CarpoolService {
             if (application == null) throw new RuleViolation("报名记录不存在。");
             Ride ride = getRide(application.rideId());
             requireOwner(ride);
+            requireNotCancelled(ride);
             if (application.status() == Status.CONFIRMED) return null;
             requireUpcoming(ride);
             if (application.status() != Status.PENDING) throw new RuleViolation("这条申请已结束。");
@@ -115,12 +201,53 @@ public final class CarpoolService {
         });
     }
 
+    private static void validateDepartureWindow(long earliest, long latest) {
+        if (latest < earliest || !TripTime.local(earliest).toLocalDate()
+                .equals(TripTime.local(latest).toLocalDate())) {
+            throw new RuleViolation("最早和最晚出发时间须在同一天，且最晚时间不能早于最早时间。");
+        }
+    }
+
     private void requireFuture(long time) {
         if (time <= clock.millis()) throw new RuleViolation("请选择未来的出发时间。");
     }
 
     private void requireUpcoming(Ride ride) {
-        if (ride.departureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到出发时间。");
+        requireNotCancelled(ride);
+        if (ride.latestDepartureAt() <= clock.millis()) throw new RuleViolation("这条拼车已到最晚出发时间。");
+    }
+
+    public void cancelRide(long rideId) {
+        store.transaction(() -> {
+            Ride ride = getRide(rideId);
+            requireOwner(ride);
+            if (ride.cancelled()) return null;
+            requireUpcoming(ride);
+            store.cancelRide(rideId);
+            return null;
+        });
+    }
+
+    public void withdrawApplication(long applicationId) {
+        store.transaction(() -> {
+            Application application = store.application(applicationId);
+            if (application == null) throw new RuleViolation("报名记录不存在。");
+            if (!userId.equals(application.applicantId())) {
+                throw new RuleViolation("只能撤回自己的申请。");
+            }
+            requireNotCancelled(getRide(application.rideId()));
+            if (application.status() == Status.WITHDRAWN) return null;
+            if (application.status() != Status.PENDING) {
+                throw new RuleViolation("只能撤回待确认的申请。");
+            }
+            // Pending applications never occupy seats; no seat counter is changed here.
+            store.withdrawApplication(applicationId);
+            return null;
+        });
+    }
+
+    private void requireNotCancelled(Ride ride) {
+        if (ride.cancelled()) throw new RuleViolation("这条拼车已取消。");
     }
 
     private void requireOwner(Ride ride) {

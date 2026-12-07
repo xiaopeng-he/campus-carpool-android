@@ -1,6 +1,7 @@
 package com.hexp.campuscarpool.ui;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Context;
@@ -19,11 +20,13 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.TimePicker;
 
 import com.hexp.campuscarpool.domain.TripTime;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.function.Consumer;
 
 final class Ui {
@@ -155,6 +158,40 @@ final class Ui {
         return button;
     }
 
+    static void choose(Activity activity, String title, String[] options, int selected,
+                       java.util.function.IntConsumer picked) {
+        android.app.Dialog dialog = new android.app.Dialog(activity);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = card(activity, SURFACE);
+        heading(panel, title);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+        LinearLayout choices = column(activity);
+        for (int i = 0; i < options.length; i++) {
+            int index = i;
+            Button choice = button(activity, options[i], i == selected, view -> {
+                dialog.dismiss();
+                picked.accept(index);
+            });
+            choice.setSelected(i == selected);
+            choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            add(choices, choice, 6);
+        }
+        scroll.addView(choices);
+        int limit = activity.getResources().getDisplayMetrics().heightPixels / 2;
+        int estimatedHeight = dp(activity, 54 * options.length);
+        add(panel, scroll, 8);
+        if (estimatedHeight > limit) {
+            scroll.getLayoutParams().height = limit;
+        }
+        add(panel, button(activity, "取消", false, view -> dialog.dismiss()), 10);
+        dialog.setContentView(panel);
+        dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+        dialog.show();
+        int width = Math.min(activity.getResources().getDisplayMetrics().widthPixels - dp(activity, 40),
+                dp(activity, 460));
+        dialog.getWindow().setLayout(width, android.view.WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+
     static void styleButton(Button button, boolean primary) {
         Context context = button.getContext();
         button.setBackground(surface(context, primary ? GREEN : SURFACE, 14, primary ? 0 : OUTLINE));
@@ -226,10 +263,29 @@ final class Ui {
     static void pickDateTime(Activity activity, long initial, Consumer<Long> chosen) {
         LocalDateTime startingTime = TripTime.local(initial);
         pickDate(activity, startingTime.toLocalDate(), date -> {
-            TimePickerDialog time = new TimePickerDialog(activity, (view, hour, minute) ->
+            TimePickerDialog dialog = new TimePickerDialog(activity, (view, hour, minute) ->
                     chosen.accept(TripTime.instant(date.atTime(hour, minute))),
                     startingTime.getHour(), startingTime.getMinute(), true);
-            time.show();
+            dialog.show();
+        });
+    }
+
+    static void pickTime(Activity activity, String title, LocalTime initial, Consumer<LocalTime> chosen) {
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity);
+        TimePicker picker = new TimePicker(builder.getContext());
+        picker.setIs24HourView(true);
+        picker.setHour(initial.getHour());
+        picker.setMinute(initial.getMinute());
+        AlertDialog dialog = builder.setTitle(title).setView(picker)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(button -> {
+            if (!picker.validateInput()) return;
+            picker.clearFocus();
+            LocalTime selected = LocalTime.of(picker.getHour(), picker.getMinute());
+            dialog.dismiss();
+            chosen.accept(selected);
         });
     }
 

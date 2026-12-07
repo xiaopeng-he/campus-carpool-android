@@ -359,18 +359,32 @@ public final class DetailActivity extends BaseActivity {
         reset();
         Ride ride = page.ride();
         long now = System.currentTimeMillis();
-        boolean upcoming = ride.departureAt() > now;
-        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.place(ride.placeId()).name(),
-                "丰台校区出发 · " + TripTime.display(ride.departureAt())), 0);
+        boolean upcoming = ride.canCancel(now);
+        Ui.add(content, Cards.titleCard(this, ride.label(now), Catalog.ridePlace(ride.placeId()).name(),
+                Catalog.ridePlace(ride.originId()).name() + "出发 · "
+                        + TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt())), 0);
         LinearLayout facts = Ui.card(this, Ui.SURFACE);
         Ui.heading(facts, "出行信息");
+        if (ride.demo()) Ui.caption(facts, "演示行程，供两个本机账号练习申请与确认。");
         Ui.caption(facts, "集合点  " + ride.meetingPoint());
-        Ui.caption(facts, "发起人  " + Session.displayName(ride.ownerId()));
+        Ui.caption(facts, "发起人  " + session.displayNameFor(ride.ownerId()));
         Ui.add(facts, Ui.text(this, "剩余 " + ride.remaining() + " 人", 24, Ui.GREEN, true), 12);
+        if (ride.groupSize() > 0) Ui.caption(facts, "发起方 " + ride.groupSize() + " 人，占 " + ride.occupiedSeats() + " 座");
         Ui.caption(facts, "招募 " + ride.capacity() + " 人 · 已确认 " + ride.confirmed() + " 人");
         Ui.block(content, facts);
+        String preferences = ride.preferences().summary();
+        String rideNote = ride.preferences().note();
+        if (!preferences.isEmpty() || !rideNote.isEmpty()) {
+            LinearLayout comfort = Ui.card(this, Ui.SURFACE);
+            Ui.heading(comfort, "同行偏好");
+            if (!preferences.isEmpty()) Ui.caption(comfort, preferences);
+            if (!rideNote.isEmpty()) Ui.caption(comfort, rideNote);
+            Ui.block(content, comfort);
+        }
         if (page.own()) {
             showApplications(page, upcoming);
+        } else if (ride.cancelled()) {
+            Ui.empty(content, "已取消", "发布者已取消这条拼车，原报名记录仍会保留。");
         } else if (page.application() != null) {
             Application application = page.application();
             String state = application.status().label();
@@ -379,10 +393,11 @@ public final class DetailActivity extends BaseActivity {
                         : "行程已出发，这条申请未获确认。";
                 case CONFIRMED -> "请按约定时间到达集合点。";
                 case NOT_SELECTED -> "本次拼车名额已满。";
+                case WITHDRAWN -> "你已撤回申请，发布者无法再确认，剩余座位不变。";
             };
             Ui.empty(content, state, note);
         } else if (upcoming && ride.remaining() > 0) {
-            footer("申请拼车", view -> apply((Button) view, ride.id()));
+            footer("申请加入", view -> apply((Button) view, ride.id()));
         }
     }
 
@@ -394,8 +409,9 @@ public final class DetailActivity extends BaseActivity {
             return;
         }
         for (Application application : page.applications()) {
-            LinearLayout card = Cards.listCard(this, Session.displayName(application.applicantId()),
-                    application.status().label(), application.status() == Status.CONFIRMED);
+            LinearLayout card = Cards.listCard(this, session.displayNameFor(application.applicantId()),
+                    page.ride().applicationLabel(application),
+                    !page.ride().cancelled() && application.status() == Status.CONFIRMED);
             Ui.caption(card, TripTime.display(application.createdAt()));
             if (upcoming && application.status() == Status.PENDING && page.ride().remaining() > 0) {
                 Ui.block(card, Ui.button(this, "确认申请", true, view ->

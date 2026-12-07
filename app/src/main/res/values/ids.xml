@@ -8,7 +8,10 @@
     <item name="ride_list" type="id" />
     <item name="application_list" type="id" />
     <item name="place_filter" type="id" />
+    <item name="origin_filter" type="id" />
     <item name="date_filter" type="id" />
+    <item name="time_filter" type="id" />
+    <item name="seats_filter" type="id" />
     <item name="party_count" type="id" />
     <item name="meeting_point" type="id" />
     <item name="date_field" type="id" />
@@ -16,4 +19,14 @@
     <item name="password" type="id" />
     <item name="login_action" type="id" />
     <item name="detail_action" type="id" />
+    <item name="publish_date" type="id" />
+    <item name="publish_earliest" type="id" />
+    <item name="publish_latest" type="id" />
+    <item name="publish_seats" type="id" />
+    <item name="publish_ride_note" type="id" />
+    <item name="publish_people" type="id" />
+    <item name="my_published_list" type="id" />
+    <item name="cancel_ride_action" type="id" />
+    <item name="withdraw_application_action" type="id" />
+    <item name="management_notice" type="id" />
 </resources>
