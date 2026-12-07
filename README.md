@@ -53,7 +53,8 @@ macOS 或 Linux 使用 `./gradlew`。首次构建会下载 Gradle 和项目依�
 | `app/src/main/java` | `ui` 负责界面与导航，`domain` 负责计价、时间和业务规则，`data` 负责 SQLite 与本机会话 |
 | `app/src/main/res` | Android XML 布局、主题与图标 |
 | `app/src/test`、`app/src/androidTest` | Java 计价单测，以及账号归属、报名事务、数据库恢复的设备测试 |
-| `scripts/verify_ui.py` | 在专用 Android 模拟器上复现界面流程的 ADB 脚本 |
+| `scripts/verify_ui.py` | 验证登录、直接发布、时间段筛选、申请和确认 |
+| `scripts/verify_management.py` | 验证取消拼车、撤回申请以及重启后的历史状态 |
 | `docs/acceptance.md` | Android 9、15 的实测结果和复现命令 |
 
 ```powershell
@@ -62,6 +63,13 @@ macOS 或 Linux 使用 `./gradlew`。首次构建会下载 Gradle 和项目依�
 ```
 
 第二条命令需要连接设备或启动模拟器。更多测试细节见 [验收记录](docs/acceptance.md)。
+
+运行界面脚本前，在专用模拟器上安装 Debug APK，并让 `adb` 和 Python 3 可从命令行运行。将下方的序列号替换为 `adb devices` 显示的测试模拟器序列号。`full` 模式需要在该模拟器开启飞行模式，会验证离线拼车流程。两份脚本都会创建测试记录。
+
+```powershell
+python scripts/verify_ui.py --serial emulator-5554 --mode full
+python scripts/verify_management.py --serial emulator-5554
+```
 
 ## 团队协作
 
