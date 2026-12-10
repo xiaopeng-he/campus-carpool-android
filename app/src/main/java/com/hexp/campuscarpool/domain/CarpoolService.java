@@ -36,6 +36,10 @@ public final class CarpoolService {
         return store.plansForUser(userId);
     }
 
+    public ProfileNotes listMyNotes() {
+        return store.profileNotes(userId);
+    }
+
     public Plan getMyPlan(long planId) {
         Plan plan = store.planForUser(planId, userId);
         if (plan == null) throw new RuleViolation("此计划不存在或不属于当前账号。");

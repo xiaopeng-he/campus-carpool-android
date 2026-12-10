@@ -17,6 +17,7 @@ import com.hexp.campuscarpool.domain.Catalog.Place;
 import com.hexp.campuscarpool.domain.Catalog.Route;
 import com.hexp.campuscarpool.domain.Catalog.Segment;
 import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.RoutePlanning;
 import com.hexp.campuscarpool.domain.RuleViolation;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
@@ -193,7 +194,7 @@ public final class DetailActivity extends BaseActivity {
         Ui.add(content, routeCards, 14);
         drawRoutes(options);
         Ui.caption(content, "票价、费用与耗时为演示参考。打车段按同车人数分摊。");
-        footer("保存计划", view -> save((Button) view));
+        routeActions();
     }
 
     private void refreshGroupChoices(List<Route> routes) {
@@ -251,9 +252,22 @@ public final class DetailActivity extends BaseActivity {
                 Ui.block(card, Ui.button(this, "选此路线", false, view -> {
                     chosenRoute = route.id();
                     drawRoutes(routes);
+                    routeActions();
                 }));
             }
             Ui.block(routeCards, card);
+        }
+    }
+
+    private void routeActions() {
+        footer("保存计划", view -> save((Button) view));
+        addRideSearch(Catalog.route(chosenRoute));
+    }
+
+    private void addRideSearch(Route route) {
+        if (RoutePlanning.isDirectTaxi(route)) {
+            Ui.add(actions, Ui.button(this, "去拼车", false, view -> startActivity(
+                    StageTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))), 8);
         }
     }
 
@@ -291,6 +305,9 @@ public final class DetailActivity extends BaseActivity {
         } else {
             footer("查看已发布的拼车", view -> openDetail(RIDE, plan.rideId()));
         }
+        Catalog.getRoutes(plan.placeId()).stream()
+                .filter(route -> route.id().equals(plan.routeId()))
+                .findFirst().ifPresent(this::addRideSearch);
     }
 
     private void loadPublish() {

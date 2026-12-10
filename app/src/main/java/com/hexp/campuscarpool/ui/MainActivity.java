@@ -1,6 +1,7 @@
 package com.hexp.campuscarpool.ui;
 
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
@@ -26,6 +27,8 @@ import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.ProfileNotes;
+import com.hexp.campuscarpool.domain.RoutePlanning;
 import com.hexp.campuscarpool.domain.RideSearch.Criteria;
 import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
@@ -43,11 +46,12 @@ import java.util.function.Function;
 
 public final class MainActivity extends BaseActivity {
     private static final int RIDES = 0;
-    private static final int PLACES = 1;
-    private static final int MINE = 2;
+    private static final int ROUTES = 1;
+    private static final int PLACES = 2;
+    private static final int MINE = 3;
     private static final int PUBLISH_RIDE = 1;
     private static final int PICK_AVATAR = 2;
-    private final Button[] navigation = new Button[3];
+    private final Button[] navigation = new Button[4];
     private LinearLayout content;
     private Button accountButton;
     private ScrollView scroll;
@@ -64,6 +68,7 @@ public final class MainActivity extends BaseActivity {
     private boolean favoritesOnly;
     private String keyword = "";
     private String category;
+    private RoutePlanning.Destination plannedDestination = RoutePlanning.resolve(null, null, null);
     private boolean managementBusy;
     private String managementNotice;
     private boolean managementNoticeError;
@@ -88,6 +93,10 @@ public final class MainActivity extends BaseActivity {
             keyword = previous.getString("keyword", "");
             category = previous.getString("category");
             favoritesOnly = previous.getBoolean("favoritesOnly");
+            plannedDestination = RoutePlanning.resolve(previous.getString("plannedPlaceId"),
+                    previous.getString("plannedName"), previous.getString("plannedAddress"));
+        } else {
+            receiveStageTwoNavigation(getIntent());
         }
         setContentView(R.layout.activity_main);
         Ui.applyInsets(findViewById(R.id.main_root));
@@ -100,6 +109,34 @@ public final class MainActivity extends BaseActivity {
     @Override protected void onResume() {
         super.onResume();
         if (content != null && requireSession()) render(false);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (receiveStageTwoNavigation(intent) && content != null) render(true);
+    }
+
+    private boolean receiveStageTwoNavigation(Intent intent) {
+        if (StageTwoNavigation.SHOW_ROUTES.equals(intent.getAction())) {
+            plannedDestination = RoutePlanning.resolve(intent.getStringExtra(StageTwoNavigation.PLACE_ID),
+                    intent.getStringExtra(StageTwoNavigation.PLACE_NAME),
+                    intent.getStringExtra(StageTwoNavigation.ADDRESS));
+            tab = ROUTES;
+            return true;
+        }
+        if (StageTwoNavigation.SEARCH_RIDES.equals(intent.getAction())) {
+            origin = intent.getStringExtra(StageTwoNavigation.ORIGIN_ID);
+            destination = intent.getStringExtra(StageTwoNavigation.PLACE_ID);
+            date = null;
+            earliest = null;
+            latest = null;
+            seats = 1;
+            filtersOpen = false;
+            tab = RIDES;
+            return true;
+        }
+        return false;
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -136,6 +173,9 @@ public final class MainActivity extends BaseActivity {
         state.putString("keyword", keyword);
         state.putString("category", category);
         state.putBoolean("favoritesOnly", favoritesOnly);
+        state.putString("plannedPlaceId", plannedDestination.placeId());
+        state.putString("plannedName", plannedDestination.name());
+        state.putString("plannedAddress", plannedDestination.address());
     }
 
     private void setupHeader() {
@@ -168,9 +208,9 @@ public final class MainActivity extends BaseActivity {
     private void setupNav() {
         LinearLayout bar = findViewById(R.id.main_navigation);
         bar.setBackgroundColor(Ui.SURFACE);
-        String[] names = {"找拼车", "发现地点", "我的"};
-        int[] ids = {R.id.nav_rides, R.id.nav_places, R.id.nav_account};
-        int[] icons = {R.drawable.ic_rides, R.drawable.ic_places, R.drawable.ic_account};
+        String[] names = {"拼车", "路线规划", "发现地点", "我的"};
+        int[] ids = {R.id.nav_rides, R.id.nav_routes, R.id.nav_places, R.id.nav_account};
+        int[] icons = {R.drawable.ic_rides, R.drawable.ic_routes, R.drawable.ic_places, R.drawable.ic_account};
         for (int index = 0; index < names.length; index++) {
             int target = index;
             Button button = Ui.button(this, names[index], false, view -> select(target));
@@ -209,11 +249,39 @@ public final class MainActivity extends BaseActivity {
         findViewById(R.id.main_root).setBackgroundColor(Ui.PAPER);
         switch (tab) {
             case RIDES -> rides(ticket);
+            case ROUTES -> planRoute();
             case PLACES -> places();
             case MINE -> mine(ticket);
             default -> throw new IllegalStateException("Unknown tab " + tab);
         }
         if (resetScroll) scroll.scrollTo(0, 0);
+    }
+
+    private void planRoute() {
+        LinearLayout panel = Ui.card(this, Ui.SURFACE);
+        Ui.heading(panel, "路线规划");
+        Ui.caption(panel, "出发地  " + Catalog.ORIGIN);
+        RoutePlanning.Destination selected = plannedDestination;
+        Ui.add(panel, Ui.button(this, selected.name().isEmpty() ? "选择目的地" : selected.name(),
+                false, view -> chooseRouteDestination()), 10);
+        if (!selected.address().isEmpty()) Ui.caption(panel, selected.address());
+        if (selected.placeId() != null) {
+            Ui.add(panel, Ui.button(this, "比较交通方案", true,
+                    view -> openPlace(DetailActivity.ROUTES, selected.placeId())), 12);
+        } else if (!selected.name().isEmpty() || !selected.address().isEmpty()) {
+            Ui.caption(panel, "暂未收录该地点的参考路线。");
+        }
+        Ui.block(content, panel);
+    }
+
+    private void chooseRouteDestination() {
+        List<Catalog.Place> options = Catalog.places();
+        String[] names = options.stream().map(Catalog.Place::name).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("选择目的地").setItems(names, (dialog, index) -> {
+            Catalog.Place selected = options.get(index);
+            plannedDestination = RoutePlanning.resolve(selected.id(), selected.name(), selected.address());
+            render(false);
+        }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void rides(int ticket) {
@@ -277,6 +345,11 @@ public final class MainActivity extends BaseActivity {
         if (!hasPeers) {
             if (filtered) {
                 Ui.empty(result, "暂无符合条件的同学行程", "可以调整出发地、目的地、时段或空位条件。");
+                if (origin != null && destination != null && !origin.equals(destination)) {
+                    Ui.block(result, Ui.button(this, "发布这段拼车", true, view ->
+                            startActivityForResult(StageTwoNavigation.publishRide(this, origin, destination),
+                                    PUBLISH_RIDE)));
+                }
             } else {
                 Ui.empty(result, "暂无其他同学的行程", "有新行程时会在这里显示。");
             }
@@ -575,7 +648,8 @@ public final class MainActivity extends BaseActivity {
         }
     }
 
-    private record ProfileRecords(List<Plan> plans, List<Ride> rides, List<AppliedRide> applications) {}
+    private record ProfileRecords(List<Plan> plans, List<Ride> rides, List<AppliedRide> applications,
+                                  ProfileNotes notes) {}
 
     private void mine(int ticket) {
         ProfileTheme theme = ProfileTheme.FOREST;
@@ -616,7 +690,7 @@ public final class MainActivity extends BaseActivity {
         Ui.block(content, records);
         Ui.caption(records, "正在读取出行记录…");
         query(service -> new ProfileRecords(service.listMyPlans(), service.listMyRides(),
-                service.listMyApplications()), data -> {
+                service.listMyApplications(), service.listMyNotes()), data -> {
             if (ticket == revision) showProfileRecords(records, data, current);
         }, error -> showError(records, ticket, error));
 
@@ -745,9 +819,14 @@ public final class MainActivity extends BaseActivity {
         section.removeAllViews();
         Ui.heading(section, "出行记录");
         LinearLayout metrics = Ui.row(this);
-        String[] labels = {"我的计划", "我的发布", "我的申请"};
-        int[] counts = {data.plans().size(), data.rides().size(), data.applications().size()};
+        String[] labels = {"我的路线", "我的发布", "我的申请", "我的笔记", "我的收藏"};
+        int[] counts = {data.plans().size(), data.rides().size(), data.applications().size(),
+                data.notes().authored().size(), data.notes().favorites().size()};
         for (int i = 0; i < labels.length; i++) {
+            if (i == 3) {
+                Ui.add(section, metrics, 8);
+                metrics = Ui.row(this);
+            }
             int selected = i;
             boolean active = i == history;
             LinearLayout tile = Ui.card(this, active ? theme.pale : Ui.SURFACE);
@@ -765,7 +844,7 @@ public final class MainActivity extends BaseActivity {
                 showProfileRecords(section, data, theme);
             });
             LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
-            if (i != 0) layout.setMarginStart(Ui.dp(this, 8));
+            if (i != 0 && i != 3) layout.setMarginStart(Ui.dp(this, 8));
             metrics.addView(tile, layout);
         }
         Ui.add(section, metrics, 8);
@@ -776,13 +855,8 @@ public final class MainActivity extends BaseActivity {
             case 0 -> {
                 result.setId(R.id.plan_list);
                 if (data.plans().isEmpty()) {
-                    profileEmpty(result, "还没有计划", "选一条路线保存，出发前可以随时回来看。",
-                            "去发现地点", view -> {
-                                keyword = "";
-                                category = null;
-                                favoritesOnly = false;
-                                select(PLACES);
-                            });
+                    profileEmpty(result, "还没有保存的路线", "选一条路线保存，出发前可以随时回来看。",
+                            "去规划路线", view -> select(ROUTES));
                 } else {
                     LinearLayout plans = Ui.column(this);
                     Ui.add(result, plans, 0);
@@ -808,7 +882,30 @@ public final class MainActivity extends BaseActivity {
                 }
                 for (AppliedRide applied : data.applications()) addAppliedRide(result, applied);
             }
+            case 3 -> showNotes(result, data.notes().authored(), data.notes().available(), "还没有发布笔记");
+            case 4 -> showNotes(result, data.notes().favorites(), data.notes().available(), "还没有收藏笔记");
             default -> throw new IllegalStateException("Unknown history " + history);
+        }
+    }
+
+    private void showNotes(LinearLayout result, List<ProfileNotes.Note> notes, boolean available, String emptyTitle) {
+        if (!available) {
+            Ui.empty(result, "地点笔记待接入", "笔记数据接入后，这里会显示当前账号的记录。");
+            return;
+        }
+        if (notes.isEmpty()) Ui.empty(result, emptyTitle, "在「地点笔记」中发布或收藏后可在这里查看。");
+        for (ProfileNotes.Note note : notes) {
+            LinearLayout card = Cards.listCard(this, note.title(), "地点笔记", false);
+            Ui.caption(card, note.placeName());
+            Ui.caption(card, TripTime.display(note.createdAt()));
+            Ui.clickable(card, view -> {
+                try {
+                    startActivity(StageTwoNavigation.noteDetail(this, note.id()));
+                } catch (ActivityNotFoundException unavailable) {
+                    message("笔记详情页待接入。");
+                }
+            });
+            Ui.block(result, card);
         }
     }
 
