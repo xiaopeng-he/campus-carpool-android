@@ -7,7 +7,6 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 
 import com.hexp.campuscarpool.domain.Catalog;
-import com.hexp.campuscarpool.domain.ProfileNotes;
 import com.hexp.campuscarpool.domain.RidePreferences;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
@@ -15,46 +14,25 @@ import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripRecords.Status;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 
 public final class CarpoolStore extends SQLiteOpenHelper {
+    private static final int SCHEMA_VERSION = 7;
     private static final String PLAN_QUERY = "SELECT p.*, COALESCE(r.id,0) AS ride_id FROM plans p "
             + "LEFT JOIN rides r ON r.plan_id = p.id";
     private static final String RIDE_QUERY = "SELECT r.*, "
             + "(SELECT COUNT(*) FROM applications a WHERE a.ride_id = r.id "
             + "AND a.status = 'CONFIRMED') AS confirmed FROM rides r";
 
+    private final CommunityStore community;
+
     public CarpoolStore(Context context, String name) {
-        super(context.getApplicationContext(), name, null, 6);
+        super(context.getApplicationContext(), name, null, SCHEMA_VERSION);
+        community = new CommunityStore(this, context.getApplicationContext());
     }
 
-    public ProfileNotes profileNotes(String userId) {
-        SQLiteDatabase db = getReadableDatabase();
-        try (Cursor tables = db.rawQuery("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' "
-                + "AND name IN ('place_notes', 'note_favorites')", null)) {
-            if (!tables.moveToFirst() || tables.getInt(0) != 2) {
-                return new ProfileNotes(false, Collections.emptyList(), Collections.emptyList());
-            }
-        }
-        String columns = "SELECT n.id, n.title, n.place_name, n.created_at FROM place_notes n";
-        String order = " ORDER BY n.created_at DESC, n.id DESC";
-        return new ProfileNotes(true, readProfileNotes(db, columns + " WHERE n.author_id = ?" + order, userId),
-                readProfileNotes(db, columns + " JOIN note_favorites f ON f.note_id = n.id"
-                        + " WHERE f.user_id = ?" + order, userId));
-    }
-
-    private static List<ProfileNotes.Note> readProfileNotes(SQLiteDatabase db, String sql, String userId) {
-        List<ProfileNotes.Note> notes = new ArrayList<>();
-        try (Cursor rows = db.rawQuery(sql, new String[]{userId})) {
-            while (rows.moveToNext()) {
-                notes.add(new ProfileNotes.Note(rows.getLong(0), rows.getString(1), rows.getString(2),
-                        rows.getLong(3)));
-            }
-        }
-        return notes;
-    }
+    public CommunityStore community() { return community; }
 
     @Override public void onConfigure(SQLiteDatabase db) {
         db.setForeignKeyConstraintsEnabled(true);
@@ -72,6 +50,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         addRidePreferences(db);
         addDemoColumn(db);
         addGroupColumn(db);
+        CommunityStore.createTables(db);
     }
 
     private static void createRideTables(SQLiteDatabase db) {
@@ -106,9 +85,14 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        if (newVersion != 6 || oldVersion < 1 || oldVersion > 5) {
+        if (newVersion != SCHEMA_VERSION || oldVersion < 1 || oldVersion >= SCHEMA_VERSION) {
             throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
         }
+        if (oldVersion < 6) upgradeRidesToVersion6(db, oldVersion);
+        CommunityStore.createTables(db);
+    }
+
+    private static void upgradeRidesToVersion6(SQLiteDatabase db, int oldVersion) {
         if (!hasRideColumn(db, "owner_id")) {
             // The original and management-only schemas both derive the owner from the plan.
             migrateLegacyRides(db, hasRideColumn(db, "cancelled"));

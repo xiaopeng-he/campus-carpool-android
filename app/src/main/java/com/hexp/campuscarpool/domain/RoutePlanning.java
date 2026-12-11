@@ -1,7 +1,5 @@
 package com.hexp.campuscarpool.domain;
 
-import java.util.List;
-
 public final class RoutePlanning {
     private RoutePlanning() {}
 
@@ -17,11 +15,6 @@ public final class RoutePlanning {
             return new Destination(null, Catalog.ORIGIN, "中央民族大学丰台校区");
         }
         return new Destination(null, clean(placeName), clean(address));
-    }
-
-    public static boolean isDirectTaxi(Catalog.Route route) {
-        List<Catalog.Segment> segments = route.segments();
-        return segments.size() == 1 && segments.get(0).shared();
     }
 
     private static String clean(String value) {

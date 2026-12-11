@@ -59,8 +59,8 @@ public final class PublishRideActivity extends BaseActivity {
             air = Air.valueOf(previous.getString("air", Air.DISCUSS.name()));
             luggage = Luggage.valueOf(previous.getString("luggage", Luggage.DISCUSS.name()));
         } else {
-            originId = getIntent().getStringExtra(StageTwoNavigation.ORIGIN_ID);
-            placeId = getIntent().getStringExtra(StageTwoNavigation.PLACE_ID);
+            originId = getIntent().getStringExtra(PhaseTwoNavigation.ORIGIN_ID);
+            placeId = getIntent().getStringExtra(PhaseTwoNavigation.PLACE_ID);
         }
         setContentView(R.layout.activity_detail);
         Ui.applyInsets(findViewById(R.id.detail_root));

@@ -16,8 +16,8 @@ import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.Catalog.Place;
 import com.hexp.campuscarpool.domain.Catalog.Route;
 import com.hexp.campuscarpool.domain.Catalog.Segment;
+import com.hexp.campuscarpool.domain.CommunityService;
 import com.hexp.campuscarpool.domain.Fare;
-import com.hexp.campuscarpool.domain.RoutePlanning;
 import com.hexp.campuscarpool.domain.RuleViolation;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
@@ -261,13 +261,10 @@ public final class DetailActivity extends BaseActivity {
 
     private void routeActions() {
         footer("保存计划", view -> save((Button) view));
-        addRideSearch(Catalog.route(chosenRoute));
-    }
-
-    private void addRideSearch(Route route) {
-        if (RoutePlanning.isDirectTaxi(route)) {
+        Route route = Catalog.route(chosenRoute);
+        if (route.isDirectCarpool()) {
             Ui.add(actions, Ui.button(this, "去拼车", false, view -> startActivity(
-                    StageTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))), 8);
+                    PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))), 8);
         }
     }
 
@@ -300,14 +297,12 @@ public final class DetailActivity extends BaseActivity {
         Ui.caption(details, plan.quoteDetails());
         Ui.caption(details, "保存时的参考费用");
         Ui.block(content, details);
-        if (plan.rideId() == 0) {
-            footer("发起拼车", view -> openDetail(PUBLISH, plan.id()));
-        } else {
+        if (plan.rideId() > 0) {
             footer("查看已发布的拼车", view -> openDetail(RIDE, plan.rideId()));
+        } else if (Catalog.route(plan.routeId()).isDirectCarpool()) {
+            footer("去拼车", view -> startActivity(
+                    PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, plan.placeId())));
         }
-        Catalog.getRoutes(plan.placeId()).stream()
-                .filter(route -> route.id().equals(plan.routeId()))
-                .findFirst().ifPresent(this::addRideSearch);
     }
 
     private void loadPublish() {
@@ -415,6 +410,9 @@ public final class DetailActivity extends BaseActivity {
             Ui.empty(content, state, note);
         } else if (upcoming && ride.remaining() > 0) {
             footer("申请加入", view -> apply((Button) view, ride.id()));
+        }
+        if (CommunityService.isRideGroupMember(ride, session.active(), page.application())) {
+            footer("进入同行小群", view -> startActivity(PhaseTwoNavigation.group(this, ride.id())));
         }
     }
 

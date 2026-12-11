@@ -13,6 +13,8 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.PublishRideActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.RideGroupActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.LoginActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
