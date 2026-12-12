@@ -402,7 +402,8 @@ public final class DetailActivity extends BaseActivity {
             footer("申请加入", view -> apply((Button) view, ride.id()));
         }
         if (CommunityService.isRideGroupMember(ride, session.active(), page.application())) {
-            footer("进入同行小群", view -> startActivity(PhaseTwoNavigation.group(this, ride.id())));
+            footer("进入同行小群", view -> startActivity(PhaseTwoNavigation.group(this, ride.id())))
+                    .setId(R.id.ride_group_entry);
         }
     }
 

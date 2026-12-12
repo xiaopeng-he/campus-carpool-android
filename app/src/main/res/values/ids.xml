@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="publish_linked_ride" type="id"/>
+    <item name="publish_origin" type="id"/>
+    <item name="publish_destination" type="id"/>
+    <item name="ride_group_entry" type="id"/>
+    <item name="ride_group_messages" type="id"/>
+    <item name="ride_group_draft" type="id"/>
+    <item name="ride_group_photo" type="id"/>
+    <item name="ride_group_location" type="id"/>
+    <item name="ride_group_send" type="id"/>
     <item name="account_action" type="id" />
     <item name="nav_rides" type="id" />
     <item name="nav_routes" type="id" />

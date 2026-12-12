@@ -27,6 +27,7 @@ import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
 import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.RideRouteLink;
 import com.hexp.campuscarpool.domain.RideSearch.Criteria;
 import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
@@ -129,8 +130,14 @@ public final class MainActivity extends BaseActivity {
             routeAddress = intent.getStringExtra(PhaseTwoNavigation.ADDRESS);
             tab = ROUTES;
         } else if (PhaseTwoNavigation.RIDES.equals(target)) {
-            origin = intent.getStringExtra(PhaseTwoNavigation.ORIGIN_ID);
-            destination = intent.getStringExtra(PhaseTwoNavigation.PLACE_ID);
+            RideRouteLink link = RideRouteLink.fromSelection(intent.getStringExtra(PhaseTwoNavigation.ORIGIN_ID),
+                    intent.getStringExtra(PhaseTwoNavigation.PLACE_ID));
+            if (link == null) {
+                Toast.makeText(this, "无法使用这组起终点，请手动筛选。", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            origin = link.originId();
+            destination = link.placeId();
             date = null;
             earliest = null;
             latest = null;
@@ -324,9 +331,12 @@ public final class MainActivity extends BaseActivity {
         if (!hasPeers) {
             if (filtered) {
                 Ui.empty(result, "暂无符合条件的同学行程", "可以调整出发地、目的地、时段或空位条件。");
-                if (origin != null && destination != null && !origin.equals(destination)) {
-                    Ui.block(result, Ui.button(this, "发布这段拼车", true, view -> startActivityForResult(
-                            PhaseTwoNavigation.publish(this, origin, destination), PUBLISH_RIDE)));
+                RideRouteLink link = RideRouteLink.fromSelection(origin, destination);
+                if (link != null) {
+                    Button publish = Ui.button(this, "发布这段拼车", true, view -> startActivityForResult(
+                            PhaseTwoNavigation.publish(this, link.originId(), link.placeId()), PUBLISH_RIDE));
+                    publish.setId(R.id.publish_linked_ride);
+                    Ui.block(result, publish);
                 }
             } else {
                 Ui.empty(result, "暂无其他同学的行程", "有新行程时会在这里显示。");
