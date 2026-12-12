@@ -12,6 +12,7 @@ import android.widget.TextView;
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.RidePreferences;
+import com.hexp.campuscarpool.domain.RideRouteLink;
 import com.hexp.campuscarpool.domain.RidePreferences.Air;
 import com.hexp.campuscarpool.domain.RidePreferences.Luggage;
 import com.hexp.campuscarpool.domain.RidePreferences.Window;
@@ -58,6 +59,14 @@ public final class PublishRideActivity extends BaseActivity {
             window = Window.valueOf(previous.getString("window", Window.DISCUSS.name()));
             air = Air.valueOf(previous.getString("air", Air.DISCUSS.name()));
             luggage = Luggage.valueOf(previous.getString("luggage", Luggage.DISCUSS.name()));
+        } else {
+            RideRouteLink link = RideRouteLink.fromSelection(
+                    getIntent().getStringExtra(PhaseTwoNavigation.ORIGIN_ID),
+                    getIntent().getStringExtra(PhaseTwoNavigation.PLACE_ID));
+            if (link != null) {
+                originId = link.originId();
+                placeId = link.placeId();
+            }
         }
         setContentView(R.layout.activity_detail);
         Ui.applyInsets(findViewById(R.id.detail_root));
@@ -182,6 +191,7 @@ public final class PublishRideActivity extends BaseActivity {
     private Button placeField(LinearLayout form, String label, String id, boolean isOrigin) {
         Button button = Ui.button(this, placeLabel(label, id), false,
                 view -> choosePlace((Button) view, label, isOrigin));
+        button.setId(isOrigin ? R.id.publish_origin : R.id.publish_destination);
         Ui.add(form, button, isOrigin ? 0 : 8);
         return button;
     }

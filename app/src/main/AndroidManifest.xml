@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -13,6 +16,16 @@
             android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.PublishRideActivity" android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.RideGroupActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <provider
+            android:name=".ui.RideGroupCameraProvider"
+            android:authorities="${applicationId}.ride-group-camera"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/ride_group_camera_paths" />
+        </provider>
         <activity android:name=".ui.LoginActivity" android:exported="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
