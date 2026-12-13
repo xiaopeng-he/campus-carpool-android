@@ -536,9 +536,10 @@ public final class MainActivity extends BaseActivity {
             for (Catalog.Segment segment : route.segments()) {
                 Ui.caption(card, segment.mode() + " · " + segment.minutes() + " 分钟 · " + segment.description());
             }
-            if (route.isDirectCarpool()) {
+            RideRouteLink link = route.carpoolLink();
+            if (link != null) {
                 Ui.block(card, Ui.button(this, "去拼车", true, view -> startActivity(
-                        PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))));
+                        PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId()))));
             }
             Ui.block(content, card);
         }

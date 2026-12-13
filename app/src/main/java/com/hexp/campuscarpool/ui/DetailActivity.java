@@ -18,6 +18,7 @@ import com.hexp.campuscarpool.domain.Catalog.Route;
 import com.hexp.campuscarpool.domain.Catalog.Segment;
 import com.hexp.campuscarpool.domain.CommunityService;
 import com.hexp.campuscarpool.domain.Fare;
+import com.hexp.campuscarpool.domain.RideRouteLink;
 import com.hexp.campuscarpool.domain.RuleViolation;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
@@ -261,10 +262,10 @@ public final class DetailActivity extends BaseActivity {
 
     private void routeActions() {
         footer("保存计划", view -> save((Button) view));
-        Route route = Catalog.route(chosenRoute);
-        if (route.isDirectCarpool()) {
+        RideRouteLink link = Catalog.route(chosenRoute).carpoolLink();
+        if (link != null) {
             Ui.add(actions, Ui.button(this, "去拼车", false, view -> startActivity(
-                    PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))), 8);
+                    PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId()))), 8);
         }
     }
 
@@ -299,9 +300,12 @@ public final class DetailActivity extends BaseActivity {
         Ui.block(content, details);
         if (plan.rideId() > 0) {
             footer("查看已发布的拼车", view -> openDetail(RIDE, plan.rideId()));
-        } else if (Catalog.route(plan.routeId()).isDirectCarpool()) {
-            footer("去拼车", view -> startActivity(
-                    PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, plan.placeId())));
+        } else {
+            RideRouteLink link = Catalog.route(plan.routeId()).carpoolLink();
+            if (link != null) {
+                footer("去拼车", view -> startActivity(
+                        PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId())));
+            }
         }
     }
 
@@ -318,13 +322,20 @@ public final class DetailActivity extends BaseActivity {
     }
 
     private void showPublish(Plan plan) {
+        RideRouteLink link = Catalog.route(plan.routeId()).carpoolLink();
+        if (link == null) {
+            openDetail(PLAN, recordId);
+            finish();
+            return;
+        }
         reset();
         if (departure == 0) departure = plan.departureAt();
-        Ui.add(content, Cards.titleCard(this, "从计划发布", Catalog.place(plan.placeId()).name(),
-                "丰台校区出发"), 0);
+        String originName = Catalog.ridePlace(link.originId()).name();
+        Ui.add(content, Cards.titleCard(this, "从计划发布", Catalog.ridePlace(link.placeId()).name(),
+                originName + "出发"), 0);
         LinearLayout form = Ui.card(this, Ui.SURFACE);
         dateField(form);
-        meetingField = Ui.field(form, R.id.meeting_point, "集合点", "例如 丰台校区东门",
+        meetingField = Ui.field(form, R.id.meeting_point, "集合点", "例如 " + originName + "的约定上车点",
                 InputType.TYPE_CLASS_TEXT, 60);
         meetingField.setText(meeting);
         Ui.add(form, Ui.text(this, "招募人数", 14, Ui.INK, true), 12);

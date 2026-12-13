@@ -11,18 +11,28 @@ public final class Catalog {
 
     private static final Place CAMPUS = new Place(CAMPUS_ID, ORIGIN, "校区", "丰台", "中央民族大学丰台校区", "");
 
+    private static final Place LIULIQIAO = new Place("liuliqiao", "六里桥地铁站",
+            "交通枢纽", "丰台 · 六里桥", "", "");
+
     public record Place(String id, String name, String category, String area, String address,
                         String description) {}
 
-    public record Segment(String mode, String description, int minutes, int cents, boolean shared) {
+    public record Segment(String mode, String description, int minutes, int cents, RideRouteLink carpoolLink) {
+        public boolean shared() {
+            return carpoolLink != null;
+        }
+
         public int perPerson(int partySize) {
-            return Fare.perPerson(cents, shared, partySize);
+            return Fare.perPerson(cents, shared(), partySize);
         }
     }
 
     public record Route(String id, String placeId, String name, List<Segment> segments) {
-        public boolean isDirectCarpool() {
-            return segments.size() == 1 && segments.get(0).shared();
+        public RideRouteLink carpoolLink() {
+            for (Segment segment : segments) {
+                if (segment.shared()) return segment.carpoolLink();
+            }
+            return null;
         }
 
         public int minutes() {
@@ -62,8 +72,8 @@ public final class Catalog {
 
     private static final List<Route> ROUTES = Collections.unmodifiableList(Arrays.asList(
             route("west-transfer", "west", "地铁 + 打车",
-                    transit("地铁", "丰台校区 → 换乘点", 24, 600),
-                    taxi("换乘点 → 北京西站", 18, 3000)),
+                    transit("地铁", ORIGIN + " → " + LIULIQIAO.name(), 24, 600),
+                    taxi(LIULIQIAO.id(), "west", "北京西站", 18, 3000)),
             route("west-transit", "west", "公共交通",
                     transit("公交", "丰台校区 → 地铁站", 16, 200),
                     transit("地铁", "地铁站 → 北京西站", 36, 500)),
@@ -71,19 +81,19 @@ public final class Catalog {
                     transit("公交", "丰台校区 → 换乘点", 17, 200),
                     transit("地铁", "换乘点 → 园博园站", 37, 500),
                     transit("步行", "园博园站 → 园区入口", 9, 0)),
-            route("garden-taxi", "garden", "直达打车", taxi("丰台校区 → 园博园入口", 38, 6200)),
+            route("garden-taxi", "garden", "直达打车", taxi(CAMPUS_ID, "garden", "园博园入口", 38, 6200)),
             route("books-transit", "books", "公共交通",
                     transit("地铁", "丰台校区附近 → 华威桥一带", 46, 600),
                     transit("步行", "下车点 → 首都图书馆", 10, 0)),
-            route("books-taxi", "books", "直达打车", taxi("丰台校区 → 首都图书馆", 44, 7600)),
+            route("books-taxi", "books", "直达打车", taxi(CAMPUS_ID, "books", "首都图书馆", 44, 7600)),
             route("mall-transit", "mall", "公交 + 地铁",
                     transit("公交", "丰台校区 → 换乘点", 15, 200),
                     transit("地铁", "换乘点 → 西红门站", 29, 500)),
-            route("mall-taxi", "mall", "直达打车", taxi("丰台校区 → 荟聚购物中心", 31, 5100)),
+            route("mall-taxi", "mall", "直达打车", taxi(CAMPUS_ID, "mall", "荟聚购物中心", 31, 5100)),
             route("museum-transit", "museum", "公共交通",
                     transit("公交", "丰台校区 → 科技园一带", 26, 200),
                     transit("步行", "下车点 → 汽车博物馆", 12, 0)),
-            route("museum-taxi", "museum", "直达打车", taxi("丰台校区 → 汽车博物馆", 20, 3500))
+            route("museum-taxi", "museum", "直达打车", taxi(CAMPUS_ID, "museum", "汽车博物馆", 20, 3500))
     ));
 
     private Catalog() {}
@@ -95,11 +105,14 @@ public final class Catalog {
     public static List<Place> ridePlaces() {
         List<Place> options = new ArrayList<>(PLACES);
         options.add(0, CAMPUS);
+        options.add(LIULIQIAO);
         return Collections.unmodifiableList(options);
     }
 
     public static Place ridePlace(String id) {
-        return CAMPUS_ID.equals(id) ? CAMPUS : place(id);
+        if (CAMPUS_ID.equals(id)) return CAMPUS;
+        if (LIULIQIAO.id().equals(id)) return LIULIQIAO;
+        return place(id);
     }
 
     public static List<Place> findPlaces(String keyword, String category) {
@@ -143,10 +156,11 @@ public final class Catalog {
     }
 
     private static Segment transit(String mode, String description, int minutes, int cents) {
-        return new Segment(mode, description, minutes, cents, false);
+        return new Segment(mode, description, minutes, cents, null);
     }
 
-    private static Segment taxi(String description, int minutes, int cents) {
-        return new Segment("打车", description, minutes, cents, true);
+    private static Segment taxi(String originId, String placeId, String dropOff, int minutes, int cents) {
+        String description = ridePlace(originId).name() + " → " + dropOff;
+        return new Segment("打车", description, minutes, cents, new RideRouteLink(originId, placeId));
     }
 }

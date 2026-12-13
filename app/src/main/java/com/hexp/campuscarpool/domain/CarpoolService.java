@@ -58,10 +58,11 @@ public final class CarpoolService {
             requireFuture(departureAt);
             Plan plan = getMyPlan(planId);
             if (plan.rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
-            if (Catalog.route(plan.routeId()).segments().stream().noneMatch(Catalog.Segment::shared)) {
+            RideRouteLink link = Catalog.route(plan.routeId()).carpoolLink();
+            if (link == null) {
                 throw new RuleViolation("这条路线没有可拼车的路段。");
             }
-            return store.insertRide(planId, userId, Catalog.CAMPUS_ID, plan.placeId(),
+            return store.insertRide(planId, userId, link.originId(), link.placeId(),
                     departureAt, latestDepartureAt, meeting, capacity, RidePreferences.NONE);
         });
     }

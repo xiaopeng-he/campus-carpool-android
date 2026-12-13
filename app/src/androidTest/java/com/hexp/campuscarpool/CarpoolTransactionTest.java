@@ -47,7 +47,9 @@ public final class CarpoolTransactionTest {
         assertTrue(b.listMyPlans().isEmpty());
         assertThrows(RuleViolation.class, () -> b.getMyPlan(plan));
         assertThrows(RuleViolation.class, () -> b.publishRide(plan, departure, "校门", 1));
-        long ride = a.publishRide(plan, departure, "丰台校区东门", 1);
+        long ride = a.publishRide(plan, departure, "六里桥地铁站约定上车点", 1);
+        assertEquals("liuliqiao", a.getRide(ride).originId());
+        assertEquals("west", a.getRide(ride).placeId());
         assertThrows(RuleViolation.class, () -> a.publishRide(plan, departure, "校门", 1));
         assertEquals(ride, b.searchRides("west", departureDate).get(0).id());
         assertTrue(b.searchRides("west", departureDate.plusDays(1)).isEmpty());
