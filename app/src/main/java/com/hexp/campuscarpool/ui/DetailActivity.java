@@ -194,7 +194,7 @@ public final class DetailActivity extends BaseActivity {
         Ui.add(content, routeCards, 14);
         drawRoutes(options);
         Ui.caption(content, "票价、费用与耗时为演示参考。打车段按同车人数分摊。");
-        footer("保存计划", view -> save((Button) view));
+        routeActions();
     }
 
     private void refreshGroupChoices(List<Route> routes) {
@@ -252,9 +252,19 @@ public final class DetailActivity extends BaseActivity {
                 Ui.block(card, Ui.button(this, "选此路线", false, view -> {
                     chosenRoute = route.id();
                     drawRoutes(routes);
+                    routeActions();
                 }));
             }
             Ui.block(routeCards, card);
+        }
+    }
+
+    private void routeActions() {
+        footer("保存计划", view -> save((Button) view));
+        Route route = Catalog.route(chosenRoute);
+        if (route.isDirectCarpool()) {
+            Ui.add(actions, Ui.button(this, "去拼车", false, view -> startActivity(
+                    PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))), 8);
         }
     }
 

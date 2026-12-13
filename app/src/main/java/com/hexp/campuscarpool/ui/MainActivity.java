@@ -26,9 +26,11 @@ import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
+import com.hexp.campuscarpool.domain.CommunityService;
 import com.hexp.campuscarpool.domain.Fare;
 import com.hexp.campuscarpool.domain.RideSearch.Criteria;
 import com.hexp.campuscarpool.domain.RideSearch.Match;
+import com.hexp.campuscarpool.domain.RoutePlanning;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
@@ -499,20 +501,20 @@ public final class MainActivity extends BaseActivity {
     private void routes() {
         Ui.heading(content, "路线规划");
         Ui.caption(content, "出发地  " + Catalog.ORIGIN);
-        String placeName = routePlaceId == null ? routePlaceName : Catalog.ridePlace(routePlaceId).name();
-        Ui.block(content, Ui.button(this, placeName == null ? "选择目的地" : placeName,
+        RoutePlanning.Destination selected = RoutePlanning.resolve(routePlaceId, routePlaceName, routeAddress);
+        Ui.block(content, Ui.button(this, selected.name().isEmpty() ? "选择目的地" : selected.name(),
                 false, view -> chooseRoutePlace()));
-        if (routePlaceId == null || Catalog.CAMPUS_ID.equals(routePlaceId)) {
-            if (placeName != null) {
-                if (routeAddress != null && !routeAddress.trim().isEmpty()) Ui.caption(content, routeAddress);
+        if (!selected.address().isEmpty()) Ui.caption(content, selected.address());
+        if (selected.placeId() == null) {
+            if (!selected.name().isEmpty() || !selected.address().isEmpty()) {
                 Ui.empty(content, "暂未收录该地点的参考路线", "也可以选择已收录的目的地查看参考方案。");
             }
             return;
         }
-        for (Catalog.Route route : Catalog.getRoutes(routePlaceId)) {
+        for (Catalog.Route route : Catalog.getRoutes(selected.placeId())) {
             LinearLayout card = Cards.listCard(this, route.name(), route.minutes() + " 分钟", false);
             for (Catalog.Segment segment : route.segments()) {
-                Ui.caption(card, segment.mode() + " · " + segment.description());
+                Ui.caption(card, segment.mode() + " · " + segment.minutes() + " 分钟 · " + segment.description());
             }
             if (route.isDirectCarpool()) {
                 Ui.block(card, Ui.button(this, "去拼车", true, view -> startActivity(
@@ -521,7 +523,7 @@ public final class MainActivity extends BaseActivity {
             Ui.block(content, card);
         }
         Ui.block(content, Ui.button(this, "比较与保存路线", false,
-                view -> openPlace(DetailActivity.ROUTES, routePlaceId)));
+                view -> openPlace(DetailActivity.ROUTES, selected.placeId())));
     }
 
     private void chooseRoutePlace() {
@@ -696,7 +698,8 @@ public final class MainActivity extends BaseActivity {
         }
     }
 
-    private record ProfileRecords(List<Plan> plans, List<Ride> rides, List<AppliedRide> applications) {}
+    private record ProfileRecords(List<Plan> plans, List<Ride> rides, List<AppliedRide> applications,
+                                  List<PlaceNote> notes, List<PlaceNote> favorites) {}
 
     private void mine(int ticket) {
         ProfileTheme theme = ProfileTheme.FOREST;
@@ -736,8 +739,11 @@ public final class MainActivity extends BaseActivity {
         LinearLayout records = Ui.column(this);
         Ui.block(content, records);
         Ui.caption(records, "正在读取出行记录…");
-        query(service -> new ProfileRecords(service.listMyPlans(), service.listMyRides(),
-                service.listMyApplications()), data -> {
+        query(service -> {
+            CommunityService community = service.community();
+            return new ProfileRecords(service.listMyPlans(), service.listMyRides(), service.listMyApplications(),
+                    community.listMyNotes(), community.listFavoriteNotes());
+        }, data -> {
             if (ticket == revision) showProfileRecords(records, data, current);
         }, error -> showError(records, ticket, error));
 
@@ -866,9 +872,14 @@ public final class MainActivity extends BaseActivity {
         section.removeAllViews();
         Ui.heading(section, "出行记录");
         LinearLayout metrics = Ui.row(this);
-        String[] labels = {"我的计划", "我的发布", "我的申请"};
-        int[] counts = {data.plans().size(), data.rides().size(), data.applications().size()};
+        String[] labels = {"我的路线", "我的发布", "我的申请", "我的笔记", "我的收藏"};
+        int[] counts = {data.plans().size(), data.rides().size(), data.applications().size(),
+                data.notes().size(), data.favorites().size()};
         for (int i = 0; i < labels.length; i++) {
+            if (i == 3) {
+                Ui.add(section, metrics, 8);
+                metrics = Ui.row(this);
+            }
             int selected = i;
             boolean active = i == history;
             LinearLayout tile = Ui.card(this, active ? theme.pale : Ui.SURFACE);
@@ -886,7 +897,7 @@ public final class MainActivity extends BaseActivity {
                 showProfileRecords(section, data, theme);
             });
             LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
-            if (i != 0) layout.setMarginStart(Ui.dp(this, 8));
+            if (i != 0 && i != 3) layout.setMarginStart(Ui.dp(this, 8));
             metrics.addView(tile, layout);
         }
         Ui.add(section, metrics, 8);
@@ -897,13 +908,8 @@ public final class MainActivity extends BaseActivity {
             case 0 -> {
                 result.setId(R.id.plan_list);
                 if (data.plans().isEmpty()) {
-                    profileEmpty(result, "还没有计划", "选一条路线保存，出发前可以随时回来看。",
-                            "去发现地点", view -> {
-                                keyword = "";
-                                category = null;
-                                favoritesOnly = false;
-                                select(PLACES);
-                            });
+                    profileEmpty(result, "还没有保存的路线", "选一条路线保存，出发前可以随时回来看。",
+                            "去规划路线", view -> select(ROUTES));
                 } else {
                     LinearLayout plans = Ui.column(this);
                     Ui.add(result, plans, 0);
@@ -929,7 +935,20 @@ public final class MainActivity extends BaseActivity {
                 }
                 for (AppliedRide applied : data.applications()) addAppliedRide(result, applied);
             }
+            case 3 -> showProfileNotes(result, data.notes(), "还没有发布笔记");
+            case 4 -> showProfileNotes(result, data.favorites(), "还没有收藏笔记");
             default -> throw new IllegalStateException("Unknown history " + history);
+        }
+    }
+
+    private void showProfileNotes(LinearLayout result, List<PlaceNote> notes, String emptyTitle) {
+        if (notes.isEmpty()) Ui.empty(result, emptyTitle, "在「地点笔记」中发布或收藏后可在这里查看。");
+        for (PlaceNote note : notes) {
+            LinearLayout card = Cards.listCard(this, note.title(), note.category().label(), false);
+            Ui.caption(card, note.placeName());
+            Ui.caption(card, TripTime.display(note.createdAt()));
+            Ui.clickable(card, view -> startActivity(PhaseTwoNavigation.note(this, note.id())));
+            Ui.block(result, card);
         }
     }
 
