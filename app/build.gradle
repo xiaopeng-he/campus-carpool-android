@@ -32,7 +32,9 @@ android {
 }
 
 dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    // Keep AndroidX annotations aligned between the app and instrumentation classpaths.
+    implementation 'androidx.annotation:annotation:1.10.0'
     testImplementation 'junit:junit:4.13.2'
     androidTestImplementation 'androidx.test:runner:1.7.0'
-    androidTestImplementation 'androidx.annotation:annotation:1.10.0'
 }
