@@ -72,6 +72,8 @@ public final class MainActivity extends BaseActivity {
     private String routePlaceName;
     private String routeAddress;
     private long noteId;
+    private PlaceNotesPage notePage;
+    private boolean placeCatalogOpen;
     private boolean managementBusy;
     private String managementNotice;
     private boolean managementNoticeError;
@@ -100,6 +102,7 @@ public final class MainActivity extends BaseActivity {
             routePlaceName = previous.getString("routePlaceName");
             routeAddress = previous.getString("routeAddress");
             noteId = previous.getLong("noteId");
+            placeCatalogOpen = previous.getBoolean("placeCatalogOpen");
         } else {
             applyNavigation(getIntent());
         }
@@ -109,6 +112,7 @@ public final class MainActivity extends BaseActivity {
         scroll = findViewById(R.id.main_scroll);
         setupHeader();
         setupNav();
+        notePage = new PlaceNotesPage(this, previous);
     }
 
     @Override protected void onResume() {
@@ -141,6 +145,7 @@ public final class MainActivity extends BaseActivity {
             tab = RIDES;
         } else if (PhaseTwoNavigation.NOTE.equals(target)) {
             noteId = intent.getLongExtra(PhaseTwoNavigation.NOTE_ID, 0);
+            placeCatalogOpen = false;
             tab = PLACES;
         }
     }
@@ -183,6 +188,8 @@ public final class MainActivity extends BaseActivity {
         state.putString("routePlaceName", routePlaceName);
         state.putString("routeAddress", routeAddress);
         state.putLong("noteId", noteId);
+        state.putBoolean("placeCatalogOpen", placeCatalogOpen);
+        if (notePage != null) notePage.saveState(state);
     }
 
     private void setupHeader() {
@@ -237,7 +244,10 @@ public final class MainActivity extends BaseActivity {
     private void select(int target) {
         Ui.hideKeyboard(this);
         if (target != MINE) managementNotice = null;
-        if (target == PLACES) noteId = 0;
+        if (target == PLACES) {
+            noteId = 0;
+            placeCatalogOpen = false;
+        }
         tab = target;
         render(true);
     }
@@ -538,33 +548,23 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void notes(int ticket) {
-        if (noteId > 0) {
-            long selectedNote = noteId;
-            query(service -> service.community().getNote(selectedNote), note -> {
-                if (ticket == revision) showNote(note);
-            }, error -> showError(content, ticket, error));
+        if (placeCatalogOpen) {
+            Ui.add(content, Ui.button(this, "返回笔记列表", false, view -> select(PLACES)), 0);
+            places();
             return;
         }
-        places();
-        query(service -> service.community().listNotes(null, null), entries -> {
-            if (ticket != revision || entries.isEmpty()) return;
-            LinearLayout notes = Ui.column(this);
-            Ui.heading(notes, "同学的笔记");
-            for (PlaceNote note : entries) {
-                Ui.block(notes, Ui.button(this, note.title() + " · " + note.placeName(), false,
-                        view -> startActivity(PhaseTwoNavigation.note(this, note.id()))));
-            }
-            content.addView(notes, 1);
-        }, error -> showError(content, ticket, error));
+        notePage.show(content, noteId, () -> ticket == revision, () -> select(PLACES));
     }
 
-    private void showNote(PlaceNote note) {
-        Ui.block(content, Ui.button(this, "返回笔记列表", false, view -> select(PLACES)));
-        Ui.heading(content, note.title());
-        Ui.caption(content, note.placeName() + " · " + note.address());
-        Ui.caption(content, note.content());
-        Ui.block(content, Ui.button(this, "查看路线", true, view -> startActivity(
-                PhaseTwoNavigation.routes(this, note.placeId(), note.placeName(), note.address()))));
+    private void openPlaceCatalog(boolean favorites) {
+        keyword = "";
+        category = null;
+        favoritesOnly = favorites;
+        noteId = 0;
+        placeCatalogOpen = true;
+        Ui.hideKeyboard(this);
+        tab = PLACES;
+        render(true);
     }
 
     private void places() {
@@ -718,10 +718,7 @@ public final class MainActivity extends BaseActivity {
         }
         LinearLayout shortcuts = Ui.row(this);
         Button favorites = Ui.button(this, "收藏地点 · " + session.favoritePlaces().size(), false, view -> {
-            keyword = "";
-            category = null;
-            favoritesOnly = true;
-            select(PLACES);
+            openPlaceCatalog(true);
         });
         Ui.weight(shortcuts, favorites);
         View gap = new View(this);
