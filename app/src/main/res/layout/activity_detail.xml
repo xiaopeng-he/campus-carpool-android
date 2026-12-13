@@ -4,15 +4,20 @@
     android:orientation="vertical">
     <LinearLayout android:id="@+id/detail_header" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal"
-        android:paddingStart="12dp" android:paddingEnd="20dp" android:paddingTop="8dp" android:paddingBottom="8dp" />
+        android:paddingHorizontal="6dp" android:paddingVertical="6dp" />
     <ScrollView android:id="@+id/detail_scroll" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false"
-        android:scrollbars="none">
-        <LinearLayout android:id="@+id/detail_content" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="true"
+        android:scrollbars="vertical">
+        <LinearLayout android:id="@+id/detail_content" android:clipToPadding="false" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:orientation="vertical" android:focusableInTouchMode="true"
-            android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingBottom="16dp" />
+            android:paddingHorizontal="12dp" android:paddingBottom="12dp" />
     </ScrollView>
-    <LinearLayout android:id="@+id/detail_actions" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"
-        android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingTop="10dp" android:paddingBottom="10dp" />
+    <!-- Tall composers can scroll independently instead of clipping their last row above the IME. -->
+    <ScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:overScrollMode="ifContentScrolls" android:scrollbars="vertical">
+        <LinearLayout android:id="@+id/detail_actions" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"
+            android:paddingStart="@dimen/page_gutter" android:paddingEnd="@dimen/page_gutter"
+            android:paddingTop="8dp" android:paddingBottom="8dp" />
+    </ScrollView>
 </LinearLayout>

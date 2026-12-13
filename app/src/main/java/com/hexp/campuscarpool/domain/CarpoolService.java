@@ -2,6 +2,7 @@ package com.hexp.campuscarpool.domain;
 
 import com.hexp.campuscarpool.data.CarpoolStore;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
+import com.hexp.campuscarpool.domain.TripRecords.ApplicationUpdate;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
@@ -167,6 +168,10 @@ public final class CarpoolService {
 
     public Map<Long, Integer> pendingApplicationsForMyRides() {
         return store.pendingApplicationsForOwner(userId, clock.millis());
+    }
+
+    public List<ApplicationUpdate> applicationUpdates() {
+        return store.applicationUpdates(userId, clock.millis());
     }
 
     public Application getMyApplication(long rideId) {

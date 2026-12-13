@@ -9,12 +9,13 @@ import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.os.Build;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.text.InputFilter;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
-import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
@@ -22,6 +23,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.TimePicker;
 
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+
+import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.domain.TripTime;
 
 import java.time.LocalDate;
@@ -30,18 +36,29 @@ import java.time.LocalTime;
 import java.util.function.Consumer;
 
 final class Ui {
-    static final int PAPER = 0xfff5f6f1;
-    static final int SURFACE = 0xfffcfdf8;
+    static final int PAPER = 0xffeff3f9;
+    static final int SURFACE = 0xffffffff;
     static final int WHITE = 0xffffffff;
-    static final int INK = 0xff172820;
-    static final int MUTED = 0xff536459;
-    static final int OUTLINE = 0xffdfe7dc;
-    static final int FOREST = 0xff104b3a;
-    static final int GREEN = 0xff14634e;
-    static final int SAGE = 0xffe7f1e5;
-    static final int LIME = 0xffd3eb83;
-    static final int CREAM = 0xfff7f0d9;
-    static final int ERROR = 0xffa43832;
+    static final int INK = 0xff1f1f1f;
+    static final int MUTED = 0xff444746;
+    static final int OUTLINE = 0xffdce3ee;
+    static final int ON_CONTAINER = 0xff0842a0;
+    static final int PRIMARY = 0xff0b57d0;
+    static final int SECONDARY_CONTAINER = 0xffd3e3fd;
+    static final int ACCENT_PALE = 0xffc2e7ff;
+    static final int WARM = 0xfffff2c6;
+    static final int ERROR = 0xffb3261e;
+
+    static final int BAR = 0xffe5ebf5;
+    static final int TINT = 0xffedf3fe;
+    static final int HERO = 26;
+    static final int SECTION = 19;
+    static final int CAPTION = 14;
+    private static final int PILL = 100;
+    static final int CONTROL_RADIUS = 8;
+    private static final int BORDER = 0xff9aa0aa;
+    private static final int[] SELECTED = {android.R.attr.state_selected};
+    private static final int[] DISABLED = {-android.R.attr.state_enabled};
 
     private Ui() {}
 
@@ -52,40 +69,111 @@ final class Ui {
 
     static void applyInsets(View root) {
         root.setBackgroundColor(PAPER);
-        root.setOnApplyWindowInsetsListener((view, insets) -> {
-            if (Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets safe = insets.getInsets(
-                        WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                int keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
-                view.setPadding(safe.left, safe.top, safe.right, Math.max(safe.bottom, keyboard));
-            } else {
-                view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                        insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            }
+        View nav = root.findViewById(R.id.main_navigation);
+        View header = root.findViewById(nav == null ? R.id.detail_header : R.id.main_header);
+        android.view.ViewGroup floating = root.findViewById(R.id.inbox_actions);
+        View actions = root.findViewById(R.id.detail_actions);
+        if (actions != null) actions.setBackgroundColor(PAPER);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            // Keep form actions above the keyboard. Drop only chrome on short viewports.
+            boolean typing = insets.isVisible(WindowInsetsCompat.Type.ime());
+            int available = view.getRootView().getHeight() - safe.top - safe.bottom;
+            boolean compact = typing && available < dp(view.getContext(), 340);
+            if (floating != null) floating.setVisibility(typing || floating.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+            if (header != null) header.setVisibility(compact && !header.hasFocus() ? View.GONE : View.VISIBLE);
+            if (nav != null) nav.setVisibility(compact ? View.GONE : View.VISIBLE);
             return insets;
         });
-        root.requestApplyInsets();
+        ViewCompat.requestApplyInsets(root);
+    }
+
+    static void detailHeader(Activity activity, String title) {
+        LinearLayout header = activity.findViewById(R.id.detail_header);
+        android.widget.ImageButton back = new android.widget.ImageButton(activity);
+        back.setImageResource(R.drawable.ic_form_back);
+        back.setBackground(surface(activity, 0, 24, 0));
+        back.setContentDescription("返回");
+        back.setOnClickListener(v -> {
+            if (activity instanceof DraftEditorActivity editor) editor.requestExit();
+            else activity.finish();
+        });
+        int size = dp(activity, 48);
+        header.addView(back, new LinearLayout.LayoutParams(size, size));
+        TextView text = text(activity, title, 22, INK, false);
+        text.setAccessibilityHeading(true);
+        pad(text, 10, 0);
+        weight(header, text);
+    }
+
+    static Button navItem(Context context, String label, int iconId, View.OnClickListener click) {
+        Button item = new Button(context);
+        item.setText(label);
+        item.setAllCaps(false);
+        item.setGravity(Gravity.CENTER);
+        item.setStateListAnimator(null);
+        item.setMinWidth(0);
+        item.setMinimumWidth(0);
+        item.setMinHeight(dp(context, 64));
+        item.setMinimumHeight(dp(context, 64));
+        item.setMaxLines(1);
+        pad(item, 1, 2);
+        // Size the four labels within equal slots, not with ordinary button padding.
+        int target = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13,
+                context.getResources().getDisplayMetrics()));
+        item.setAutoSizeTextTypeUniformWithConfiguration(dp(context, 10),
+                Math.max(dp(context, 12), target), 1, TypedValue.COMPLEX_UNIT_PX);
+        item.setBackground(surface(context, android.graphics.Color.TRANSPARENT, 16, 0));
+        item.setTextColor(new ColorStateList(new int[][]{SELECTED, {}}, new int[]{PRIMARY, MUTED}));
+        StateListDrawable indicator = new StateListDrawable();
+        indicator.addState(SELECTED, shape(context, ACCENT_PALE, 16, 0));
+        indicator.addState(new int[0], shape(context, 0, 16, 0));
+        Drawable icon = context.getDrawable(iconId).mutate();
+        icon.setTintList(new ColorStateList(new int[][]{SELECTED, {}}, new int[]{ON_CONTAINER, MUTED}));
+        LayerDrawable glyph = new LayerDrawable(new Drawable[]{indicator, icon});
+        glyph.setLayerSize(1, dp(context, 24), dp(context, 24));
+        glyph.setLayerGravity(1, Gravity.CENTER);
+        glyph.setBounds(0, 0, dp(context, 62), dp(context, 32));
+        item.setCompoundDrawables(null, glyph, null, null);
+        item.setCompoundDrawablePadding(dp(context, 4));
+        item.setOnClickListener(click);
+        return item;
     }
 
     static TextView text(Context context, CharSequence value, float size, int color, boolean bold) {
         TextView view = new TextView(context);
         view.setText(value);
         view.setTextSize(size);
+        view.setLetterSpacing(0);
         view.setTextColor(color);
-        view.setLineSpacing(dp(context, 2), 1f);
-        if (bold) view.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        view.setLineSpacing(dp(context, size >= SECTION ? 2 : 4), 1f);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            view.setLineBreakStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_STYLE_STRICT);
+        }
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         return view;
     }
 
     static void heading(LinearLayout parent, String value) {
-        TextView title = text(parent.getContext(), value, 19, INK, true);
+        TextView title = text(parent.getContext(), value, SECTION, INK, true);
         title.setAccessibilityHeading(true);
         add(parent, title, 0);
     }
 
     static TextView caption(LinearLayout parent, String value) {
-        TextView label = text(parent.getContext(), value, 14, MUTED, false);
-        add(parent, label, 5);
+        TextView label = text(parent.getContext(), value, CAPTION, MUTED, false);
+        // Keep wrapped addresses aligned with the value rather than the field name.
+        int separator = value.indexOf("  ");
+        if (separator > 0 && separator <= 5 && separator + 2 < value.length()) {
+            int indent = Math.round(label.getPaint().measureText(value, 0, separator + 2));
+            android.text.SpannableString aligned = new android.text.SpannableString(value);
+            aligned.setSpan(new android.text.style.LeadingMarginSpan.Standard(0, indent),
+                    0, value.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            label.setText(aligned);
+        }
+        add(parent, label, 4);
         return label;
     }
 
@@ -98,13 +186,28 @@ final class Ui {
     static LinearLayout row(Context context) {
         LinearLayout row = new LinearLayout(context);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false);
         return row;
+    }
+
+    private static int cardRadius(Context context) {
+        // Concentric corners: outer radius = inset + inner control radius.
+        float padding = context.getResources().getDimension(R.dimen.card_padding);
+        return CONTROL_RADIUS + Math.round(padding / context.getResources().getDisplayMetrics().density);
+    }
+
+    static void lift(View view, int height) {
+        view.setElevation(dp(view.getContext(), height));
+        view.setOutlineAmbientShadowColor(0xff627086);
+        view.setOutlineSpotShadowColor(0xff52657d);
     }
 
     static LinearLayout card(Context context, int fill) {
         LinearLayout view = column(context);
-        view.setBackground(shape(context, fill, 20, fill == SURFACE ? OUTLINE : 0));
-        pad(view, 16, 15);
+        view.setBackground(shape(context, fill, cardRadius(context), fill == SURFACE ? OUTLINE : 0));
+        if (fill == SURFACE) lift(view, 1);
+        int inset = context.getResources().getDimensionPixelSize(R.dimen.card_padding);
+        view.setPadding(inset, inset, inset, inset);
         return view;
     }
 
@@ -145,8 +248,8 @@ final class Ui {
         return background;
     }
 
-    private static RippleDrawable surface(Context context, int color, int radius, int stroke) {
-        return new RippleDrawable(ColorStateList.valueOf(0x1a14634e),
+    static RippleDrawable surface(Context context, int color, int radius, int stroke) {
+        return new RippleDrawable(ColorStateList.valueOf(0x1a0b57d0),
                 shape(context, color, radius, stroke), null);
     }
 
@@ -168,13 +271,19 @@ final class Ui {
         LinearLayout choices = column(activity);
         for (int i = 0; i < options.length; i++) {
             int index = i;
-            Button choice = button(activity, options[i], i == selected, view -> {
+            Button choice = button(activity, options[i], false, view -> {
                 dialog.dismiss();
                 picked.accept(index);
             });
-            choice.setSelected(i == selected);
+            boolean active = i == selected;
+            choice.setSelected(active);
+            choice.setBackground(surface(activity, active ? SECONDARY_CONTAINER : 0, 14, 0));
+            choice.setTextColor(active ? ON_CONTAINER : INK);
+            choice.setTextSize(16);
+            if (active) choice.setCompoundDrawablesRelative(null, null,
+                    Inbox.glyph(activity, R.drawable.ic_form_tick, PRIMARY, 20), null);
             choice.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-            add(choices, choice, 6);
+            add(choices, choice, 2);
         }
         scroll.addView(choices);
         int limit = activity.getResources().getDisplayMetrics().heightPixels / 2;
@@ -183,7 +292,10 @@ final class Ui {
         if (estimatedHeight > limit) {
             scroll.getLayoutParams().height = limit;
         }
-        add(panel, button(activity, "取消", false, view -> dialog.dismiss()), 10);
+        LinearLayout bottom = row(activity);
+        bottom.setGravity(Gravity.END);
+        fit(bottom, Inbox.action(activity, "取消", 0, view -> dialog.dismiss()));
+        add(panel, bottom, 6);
         dialog.setContentView(panel);
         dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
         dialog.show();
@@ -194,22 +306,56 @@ final class Ui {
 
     static void styleButton(Button button, boolean primary) {
         Context context = button.getContext();
-        button.setBackground(surface(context, primary ? GREEN : SURFACE, 14, primary ? 0 : OUTLINE));
-        button.setTextColor(primary ? WHITE : GREEN);
-        button.setTextSize(15);
+        StateListDrawable fills = new StateListDrawable();
+        fills.addState(DISABLED, shape(context, OUTLINE, PILL, 0));
+        fills.addState(SELECTED, shape(context, primary ? PRIMARY : SECONDARY_CONTAINER, PILL, 0));
+        fills.addState(new int[0], shape(context, primary ? PRIMARY : SURFACE,
+                PILL, primary ? 0 : BORDER));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(primary ? 0x33ffffff : 0x200b57d0),
+                fills, shape(context, WHITE, PILL, 0)));
+        button.setTextColor(new ColorStateList(new int[][]{DISABLED, {}},
+                new int[]{MUTED, primary ? WHITE : PRIMARY}));
+        button.setLetterSpacing(0);
+        button.setTypeface(primary ? Typeface.DEFAULT_BOLD : Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        button.setTextSize(14);
         button.setAllCaps(false);
         button.setStateListAnimator(null);
         button.setMinHeight(dp(context, 48));
         button.setMinimumHeight(dp(context, 48));
-        button.setMinWidth(0);
-        button.setMinimumWidth(0);
+        button.setMinWidth(dp(context, 48));
+        button.setMinimumWidth(dp(context, 48));
+        lift(button, 0);
         button.setGravity(Gravity.CENTER);
-        pad(button, 12, 8);
+        pad(button, 14, 8);
+    }
+
+    static Button tonal(Button button) {
+        button.setBackground(surface(button.getContext(), SECONDARY_CONTAINER, PILL, 0));
+        button.setTextColor(ON_CONTAINER);
+        return button;
+    }
+
+    static void leading(TextView label, int resource, int size) {
+        Context context = label.getContext();
+        Drawable icon = context.getDrawable(resource).mutate();
+        icon.setBounds(0, 0, dp(context, size), dp(context, size));
+        label.setCompoundDrawablesRelative(icon, null, null, null);
+        label.setCompoundDrawablePadding(dp(context, 8));
+    }
+
+    static void pageTitle(LinearLayout parent, String title) {
+        TextView heading = text(parent.getContext(), title, 22, INK, false);
+        heading.setAccessibilityHeading(true);
+        add(parent, heading, 8);
+    }
+
+    static void destructive(Button button) {
+        button.setTextColor(new ColorStateList(new int[][]{DISABLED, {}}, new int[]{MUTED, ERROR}));
     }
 
     static void clickable(View card, View.OnClickListener listener) {
-        card.setForeground(new RippleDrawable(ColorStateList.valueOf(0x1614634e), null,
-                shape(card.getContext(), WHITE, 20, 0)));
+        card.setForeground(new RippleDrawable(ColorStateList.valueOf(0x160b57d0), null,
+                shape(card.getContext(), WHITE, cardRadius(card.getContext()), 0)));
         card.setFocusable(true);
         card.setOnClickListener(listener);
     }
@@ -221,11 +367,29 @@ final class Ui {
         return badge;
     }
 
+    static EditText searchField(Context context, int id, String hint, int limit) {
+        EditText field = input(context, id, hint, android.text.InputType.TYPE_CLASS_TEXT, limit);
+        field.setBackground(shape(context, WHITE, PILL, 0));
+        field.setMinHeight(dp(context, 56));
+        field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        pad(field, 18, 8);
+        field.setTextSize(15);
+        field.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        return field;
+    }
+
     static EditText field(LinearLayout parent, int id, String label, String hint, int inputType, int limit) {
         Context context = parent.getContext();
         TextView fieldLabel = text(context, label, 14, INK, true);
         fieldLabel.setLabelFor(id);
         add(parent, fieldLabel, 12);
+        EditText field = input(context, id, hint, inputType, limit);
+        Forms.entry(field);
+        add(parent, field, 6);
+        return field;
+    }
+
+    static EditText input(Context context, int id, String hint, int inputType, int limit) {
         EditText field = new EditText(context);
         field.setId(id);
         field.setTextColor(INK);
@@ -236,9 +400,7 @@ final class Ui {
         field.setHint(hint);
         field.setMinHeight(dp(context, 50));
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
-        field.setBackground(shape(context, WHITE, 12, OUTLINE));
         pad(field, 12, 8);
-        add(parent, field, 4);
         return field;
     }
 

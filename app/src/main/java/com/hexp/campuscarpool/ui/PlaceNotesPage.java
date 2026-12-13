@@ -11,11 +11,9 @@ import android.text.TextWatcher;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.domain.CommunityRecords.Category;
@@ -55,42 +53,38 @@ final class PlaceNotesPage {
         state.putString("noteCategory", category == null ? null : category.name());
     }
 
-    void show(LinearLayout content, long noteId, BooleanSupplier current, Runnable backToList) {
+    void show(LinearLayout content, long noteId, EditText search, BooleanSupplier current, Runnable backToList) {
         if (noteId == 0) {
-            showList(content, current);
+            showList(content, search, current);
         } else {
-            Ui.add(content, Ui.button(activity, "返回笔记列表", false, view -> backToList.run()), 0);
+            Ui.fit(content, Inbox.action(activity, "返回笔记列表", R.drawable.ic_form_back, view -> backToList.run()));
             LinearLayout result = Ui.column(activity);
             Ui.block(content, result);
             loadDetail(result, noteId, current);
         }
     }
 
-    private void showList(LinearLayout content, BooleanSupplier current) {
-        FrameLayout banner = Cards.photoPanel(activity, R.drawable.campus_discovery_banner, 0xeb142d22, 0x16142d22);
-        TextView heading = Ui.text(activity, "地点笔记", 27, Ui.WHITE, true);
-        heading.setAccessibilityHeading(true);
-        FrameLayout.LayoutParams position = new FrameLayout.LayoutParams(-2, -2,
-                android.view.Gravity.START | android.view.Gravity.BOTTOM);
-        position.setMarginStart(Ui.dp(activity, 18));
-        position.bottomMargin = Ui.dp(activity, 13);
-        banner.addView(heading, position);
-        content.addView(banner, new LinearLayout.LayoutParams(-1, Ui.dp(activity, 110)));
-        Ui.block(content, Ui.button(activity, "发布图文笔记", true, view ->
-                activity.startActivity(new Intent(activity, PlaceNoteEditorActivity.class))));
-
-        LinearLayout filters = Ui.card(activity, Ui.SURFACE);
-        EditText search = Ui.field(filters, R.id.note_search, "搜索笔记", "按标题或地点搜索",
-                InputType.TYPE_CLASS_TEXT, 80);
+    private void showList(LinearLayout content, EditText search, BooleanSupplier current) {
         search.setText(keyword);
         LinearLayout result = Ui.column(activity);
         Runnable reload = () -> loadList(result, current);
-        Ui.block(filters, Ui.button(activity, categoryLabel(), false, view -> {
+        LinearLayout tools = Ui.row(activity);
+        Ui.weight(tools, Inbox.label(activity, "地点笔记"));
+        Button filter = Inbox.action(activity, categoryLabel(), 0, view -> {
             Ui.hideKeyboard(activity);
             pickCategory((Button) view, result, current);
-        }));
-        Ui.block(content, filters);
-        Ui.block(content, result);
+        });
+        filter.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_account_switch, 0);
+        filter.setCompoundDrawablePadding(Ui.dp(activity, 6));
+        filter.setMaxWidth(Ui.dp(activity, activity.getResources().getConfiguration().screenWidthDp * 0.5f));
+        Ui.fit(tools, filter);
+        Ui.add(content, tools, 0);
+        Ui.add(content, result, 0);
+        search.setOnEditorActionListener((v, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            Ui.hideKeyboard(activity);
+            return true;
+        });
         search.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -138,10 +132,16 @@ final class PlaceNotesPage {
             if (!current.getAsBoolean() || ticket != searchRevision) return;
             result.removeAllViews();
             if (entries.isEmpty()) {
-                Ui.empty(result, "还没有符合条件的笔记", "可以发布一篇地点笔记，或调整关键词和分类。");
+                boolean searching = !search.trim().isEmpty() || filter != null;
+                LinearLayout empty = Inbox.group(result, 0);
+                Ui.pad(empty, 8, 24);
+                Cards.illustration(empty, R.drawable.art_journal,
+                        searching ? "还没有符合条件的笔记" : "还没有地点笔记",
+                        searching ? "换个关键词或分类试试。" : "分享沿途见闻，给同学留一份出行参考。");
                 return;
             }
-            for (FeedItem entry : entries) addCard(result, entry);
+            LinearLayout group = Inbox.group(result, 0);
+            for (FeedItem entry : entries) addCard(group, entry);
         }, error -> {
             if (current.getAsBoolean() && ticket == searchRevision) showError(result, error,
                     () -> loadList(result, current));
@@ -150,13 +150,29 @@ final class PlaceNotesPage {
 
     private void addCard(LinearLayout result, FeedItem entry) {
         PlaceNote note = entry.note();
-        LinearLayout card = Ui.card(activity, Ui.SURFACE);
-        if (entry.cover() != null) addPhoto(card, imageView(entry.cover()), 144, 0);
-        Ui.add(card, Ui.badge(activity, note.category().label(), Ui.SAGE, Ui.FOREST), 8);
-        Ui.add(card, Ui.text(activity, note.title(), 19, Ui.INK, true), 8);
-        Ui.caption(card, note.placeName() + " · " + activity.session.displayNameFor(note.authorId()));
+        if (result.getChildCount() > 0) Inbox.line(result);
+        LinearLayout card = Ui.row(activity);
+        card.setGravity(android.view.Gravity.TOP);
+        Ui.pad(card, 12, 14);
+        String author = activity.session.displayNameFor(note.authorId());
+        int size = Ui.dp(activity, 40);
+        card.addView(Inbox.avatar(activity, note.authorId(), author), new LinearLayout.LayoutParams(size, size));
+        LinearLayout copy = Ui.column(activity);
+        Ui.pad(copy, 12, 0);
+        Ui.add(copy, Ui.text(activity, note.title(), 16, Ui.INK, true), 0);
+        Ui.caption(copy, author + " · " + note.category().label());
+        Ui.caption(copy, note.placeName());
+        Ui.weight(card, copy);
+        if (entry.cover() != null) {
+            ImageView photo = imageView(entry.cover());
+            photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            photo.setBackground(Ui.shape(activity, Ui.TINT, 12, 0));
+            photo.setClipToOutline(true);
+            int edge = Ui.dp(activity, 64);
+            card.addView(photo, new LinearLayout.LayoutParams(edge, edge));
+        }
         Ui.clickable(card, view -> activity.startActivity(PhaseTwoNavigation.note(activity, note.id())));
-        Ui.block(result, card);
+        Ui.add(result, card, 0);
     }
 
     private void loadDetail(LinearLayout result, long noteId, BooleanSupplier current) {
@@ -261,7 +277,7 @@ final class PlaceNotesPage {
                     + TripTime.display(comment.createdAt()), 13, Ui.MUTED, true), 14);
             Ui.add(entries, Ui.text(activity, comment.content(), 15, Ui.INK, false), 4);
             if (comment.authorId().equals(account)) {
-                Ui.add(entries, Ui.button(activity, "删除这条评论", false, view ->
+                Ui.add(entries, Inbox.action(activity, "删除这条评论", 0, view ->
                         new AlertDialog.Builder(activity).setMessage("删除这条评论？")
                                 .setNegativeButton("取消", null).setPositiveButton("删除", (dialog, which) -> {
                                     Button button = (Button) view;
@@ -335,7 +351,7 @@ final class PlaceNotesPage {
 
     static void addPhoto(LinearLayout parent, ImageView image, int height, int top) {
         image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setBackground(Ui.shape(parent.getContext(), Ui.SAGE, 12, 0));
+        image.setBackground(Ui.shape(parent.getContext(), Ui.SECONDARY_CONTAINER, Ui.CONTROL_RADIUS, 0));
         image.setClipToOutline(true);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, Ui.dp(parent.getContext(), height));
         layout.topMargin = Ui.dp(parent.getContext(), top);
