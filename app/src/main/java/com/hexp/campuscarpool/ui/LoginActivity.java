@@ -2,7 +2,6 @@ package com.hexp.campuscarpool.ui;
 
 import android.os.Bundle;
 import android.text.InputType;
-import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -28,20 +27,7 @@ public final class LoginActivity extends BaseActivity {
         setContentView(R.layout.activity_login);
         Ui.applyInsets(findViewById(R.id.login_root));
         LinearLayout screen = findViewById(R.id.login_content);
-        LinearLayout hero = Ui.card(this, Ui.FOREST);
-        Ui.pad(hero, 20, 21);
-        LinearLayout brand = Ui.row(this);
-        Ui.fit(brand, Ui.badge(this, "丰台校区出行", Ui.LIME, Ui.FOREST));
-        Ui.add(hero, brand, 0);
-        Ui.add(hero, Ui.text(this, "校园拼车", 34, Ui.WHITE, true), 15);
-        Ui.add(hero, Ui.text(this, "比较路线，约同学一起出发", 15, 0xffd2e4d3, false), 4);
-        LinearLayout trip = Ui.row(this);
-        Ui.weight(trip, Ui.text(this, "丰台校区", 13, 0xffe5f3df, true));
-        TextView destination = Ui.text(this, "────────  目的地", 13, Ui.LIME, true);
-        destination.setGravity(Gravity.END);
-        Ui.weight(trip, destination);
-        Ui.add(hero, trip, 22);
-        Ui.add(screen, hero, 0);
+        Cards.illustration(screen, R.drawable.art_trip, "校园拼车", "丰台校区  ·  比较路线，约同学一起出发");
 
         LinearLayout form = Ui.card(this, Ui.SURFACE);
         Ui.heading(form, "登录");

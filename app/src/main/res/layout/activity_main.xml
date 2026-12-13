@@ -4,16 +4,28 @@
     android:orientation="vertical">
     <LinearLayout android:id="@+id/main_header" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal"
-        android:paddingStart="22dp" android:paddingEnd="20dp" android:paddingTop="12dp" android:paddingBottom="14dp" />
-    <ScrollView android:id="@+id/main_scroll" android:layout_width="match_parent"
-        android:layout_height="0dp" android:layout_weight="1" android:clipToPadding="false"
-        android:fillViewport="true" android:scrollbars="none">
-        <LinearLayout android:id="@+id/main_content"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:focusableInTouchMode="true"
-            android:paddingStart="20dp" android:paddingEnd="20dp" android:paddingBottom="14dp" />
-    </ScrollView>
+        android:paddingHorizontal="6dp" android:paddingTop="8dp" android:paddingBottom="4dp" />
+    <LinearLayout android:id="@+id/ride_updates" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginHorizontal="12dp"
+        android:layout_marginVertical="4dp" android:orientation="horizontal" android:gravity="center_vertical"
+        android:visibility="gone" android:accessibilityLiveRegion="polite" />
+    <!-- The main content includes both scrollable rows and the fixed primary action. -->
+    <LinearLayout android:id="@+id/main_content" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <ScrollView android:id="@+id/main_scroll" android:layout_width="match_parent"
+            android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true" android:scrollbars="vertical">
+            <LinearLayout android:id="@+id/inbox_rows" android:clipToPadding="false"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:focusableInTouchMode="true"
+                android:paddingHorizontal="10dp" android:paddingBottom="8dp" />
+        </ScrollView>
+        <FrameLayout android:id="@+id/inbox_actions"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_gravity="end" android:layout_marginEnd="16dp" android:layout_marginTop="10dp"
+            android:layout_marginBottom="16dp" android:visibility="gone" android:clipChildren="false" />
+    </LinearLayout>
     <LinearLayout android:id="@+id/main_navigation" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="horizontal"
-        android:paddingStart="14dp" android:paddingEnd="14dp" android:paddingTop="5dp" android:paddingBottom="5dp" />
+        android:baselineAligned="false" android:paddingStart="4dp" android:paddingEnd="4dp"
+        android:paddingTop="4dp" android:paddingBottom="4dp" />
 </LinearLayout>

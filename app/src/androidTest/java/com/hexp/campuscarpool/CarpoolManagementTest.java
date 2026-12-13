@@ -104,6 +104,42 @@ public final class CarpoolManagementTest {
         assertTrue(at("demo_a", latest).pendingApplicationsForMyRides().isEmpty());
     }
 
+    @Test public void updatesFollowRecipientAndCancellationSupersedesConfirmation() {
+        long ride = ride(1);
+        long b = as("demo_b").apply(ride);
+        as("c").apply(ride);
+        assertTrue(as("demo_b").applicationUpdates().isEmpty());
+        as("demo_a").confirm(b);
+        var result = as("demo_b").applicationUpdates().get(0);
+        assertEquals(ride, result.application().rideId());
+        assertEquals(Status.CONFIRMED, result.application().status());
+        assertFalse(result.cancelled());
+        assertEquals(Status.NOT_SELECTED, as("c").applicationUpdates().get(0).application().status());
+        assertTrue(as("outsider").applicationUpdates().isEmpty());
+        assertTrue(as("demo_a").applicationUpdates().isEmpty());
+        as("demo_a").cancelRide(ride);
+        reopen();
+        assertEquals(1, as("demo_b").applicationUpdates().size());
+        assertTrue(as("demo_b").applicationUpdates().get(0).cancelled());
+        assertTrue(at("demo_b", latest).applicationUpdates().isEmpty());
+    }
+
+    @Test public void withdrawalAlertsOnlyHostAndCancelledPendingAlertsOnlyApplicant() {
+        long first = ride(2);
+        long second = ride(1);
+        as("demo_b").withdrawApplication(as("demo_b").apply(first));
+        as("demo_b").apply(second);
+        as("demo_a").cancelRide(second);
+        var host = as("demo_a").applicationUpdates();
+        assertEquals(1, host.size());
+        assertEquals(Status.WITHDRAWN, host.get(0).application().status());
+        assertEquals(first, host.get(0).application().rideId());
+        var applicant = as("demo_b").applicationUpdates();
+        assertEquals(1, applicant.size());
+        assertEquals(second, applicant.get(0).application().rideId());
+        assertTrue(applicant.get(0).cancelled());
+    }
+
     @Test public void cancellationDeadlineIsLatestNotEarliestAndEqualityIsRejected() {
         long first = ride(1);
         assertEquals(first, at("demo_b", departure + 1).searchRides(null, null).get(0).id());

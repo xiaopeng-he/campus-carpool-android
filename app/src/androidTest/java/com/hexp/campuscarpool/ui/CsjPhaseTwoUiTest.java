@@ -211,7 +211,7 @@ public final class CsjPhaseTwoUiTest {
         waitText(bPage, "群成员  同学 A、同学 B");
         draft(bPage, "我在东门便利店旁");
         click(bPage, R.id.ride_group_send);
-        waitText(bPage, "我在东门便利店旁");
+        waitMessage(bPage, "我在东门便利店旁");
 
         AtomicInteger pickerCalls = new AtomicInteger();
         AtomicInteger cameraCalls = new AtomicInteger();
@@ -221,7 +221,7 @@ public final class CsjPhaseTwoUiTest {
         waitText(bPage, "待发送照片");
         draft(bPage, "相册选择");
         click(bPage, R.id.ride_group_send);
-        waitText(bPage, "相册选择");
+        waitMessage(bPage, "相册选择");
         List<GroupMessage> firstTwo = actor("demo_b").community().listGroupMessages(id);
         assertEquals(Arrays.asList(MessageType.TEXT, MessageType.PHOTO),
                 Arrays.asList(firstTwo.get(0).messageType(), firstTwo.get(1).messageType()));
@@ -235,7 +235,7 @@ public final class CsjPhaseTwoUiTest {
         waitText(bPage, "待发送照片");
         draft(bPage, "拍照示例");
         click(bPage, R.id.ride_group_send);
-        waitText(bPage, "拍照示例");
+        waitMessage(bPage, "拍照示例");
         GroupMessage captured = actor("demo_b").community().listGroupMessages(id).get(2);
         photos.add(actor("demo_b").community().getGroupPhotoFile(id, captured.id()));
         assertEquals(MessageType.PHOTO, captured.messageType());
@@ -254,7 +254,7 @@ public final class CsjPhaseTwoUiTest {
             assertEquals(3, actor("demo_b").community().listGroupMessages(id).size());
             click(bPage, R.id.ride_group_send);
             dialogClick("确认发送位置");
-            waitText(bPage, "地标：东门");
+            waitMessage(bPage, "地标：东门");
             GroupMessage location = actor("demo_b").community().listGroupMessages(id).get(3);
             assertEquals(MessageType.LOCATION, location.messageType());
             assertNotNull(location.latitude());
@@ -315,7 +315,7 @@ public final class CsjPhaseTwoUiTest {
         dialogClick("关闭");
         draft(aPage, "收到，我从校门口过来。");
         click(aPage, R.id.ride_group_send);
-        waitText(aPage, "收到，我从校门口过来。");
+        waitMessage(aPage, "收到，我从校门口过来。");
         assertEquals(countBeforeReply + 1, actor("demo_a").community().listGroupMessages(id).size());
         capture("04-a-reply-after-reopen.png");
         onMain(() -> { aPage.finish(); aDetail.finish(); });
@@ -450,6 +450,14 @@ public final class CsjPhaseTwoUiTest {
     private void clickText(Activity activity, String text) {
         waitText(activity, text);
         onMain(() -> assertTrue(find(activity, view -> hasText(view, text)).performClick()));
+    }
+
+    // A matching draft in the composer is not proof that a message was delivered.
+    private void waitMessage(Activity activity, String text) {
+        await(text, 7_000, () -> main(() -> {
+            View list = activity.findViewById(R.id.ride_group_messages);
+            return list != null && walk(list, view -> hasText(view, text)) != null;
+        }));
     }
 
     private void waitText(Activity activity, String text) { waitText(activity, text, 7_000); }

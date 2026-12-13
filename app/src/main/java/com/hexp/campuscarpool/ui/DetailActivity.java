@@ -6,9 +6,9 @@ import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
 import android.widget.Button;
+import android.widget.TextView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
-import android.widget.TextView;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
@@ -114,16 +114,7 @@ public final class DetailActivity extends BaseActivity {
             case RIDE -> "拼车详情";
             default -> "校园拼车";
         };
-        LinearLayout header = findViewById(R.id.detail_header);
-        Button back = Ui.button(this, "‹", false, view -> finish());
-        back.setContentDescription("返回");
-        back.setTextSize(27);
-        back.setMinWidth(Ui.dp(this, 48));
-        Ui.fit(header, back);
-        TextView label = Ui.text(this, title, 21, Ui.INK, true);
-        label.setAccessibilityHeading(true);
-        label.setPadding(Ui.dp(this, 12), 0, 0, 0);
-        Ui.weight(header, label);
+        Ui.detailHeader(this, title);
     }
 
     private void staticPage(Runnable page) {
@@ -153,7 +144,6 @@ public final class DetailActivity extends BaseActivity {
 
     private Button footer(String label, View.OnClickListener action) {
         actions.setVisibility(View.VISIBLE);
-        actions.setBackgroundColor(Ui.SURFACE);
         actions.removeAllViews();
         Button button = Ui.button(this, label, true, action);
         button.setId(R.id.detail_action);
@@ -212,13 +202,19 @@ public final class DetailActivity extends BaseActivity {
             int chosen = value;
             Button option = Ui.button(this, value + " 人", value == selected, view -> choose.accept(chosen));
             option.setSelected(value == selected);
-            Ui.weight(row, option);
+            option.setBackground(Ui.surface(this, value == selected ? Ui.SECONDARY_CONTAINER : Ui.PAPER, 12, 0));
+            option.setTextColor(value == selected ? Ui.ON_CONTAINER : Ui.INK);
+            Ui.pad(option, 1, 8);
+            LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(0, -2, 1);
+            if (value > 1) slot.setMarginStart(Ui.dp(this, 4));
+            row.addView(option, slot);
         }
     }
 
     private void dateField(LinearLayout parent) {
         Ui.add(parent, Ui.text(this, "出发时间 · 北京时间", 14, Ui.INK, true), 0);
         Button date = Ui.button(this, TripTime.display(departure), false, null);
+        Forms.selector(date, R.drawable.ic_form_calendar, true);
         date.setId(R.id.date_field);
         date.setOnClickListener(view -> {
             Ui.hideKeyboard(this);
@@ -237,8 +233,11 @@ public final class DetailActivity extends BaseActivity {
             boolean selected = route.id().equals(chosenRoute);
             LinearLayout card = Cards.listCard(this, route.name(),
                     selected ? "已选路线" : route.minutes() + " 分钟", selected);
-            Ui.add(card, Ui.text(this, Fare.yuan(route.quote(people)) + "/人", 27, Ui.GREEN, true), 7);
-            Ui.caption(card, "预计 " + route.minutes() + " 分钟");
+            Ui.add(card, Ui.text(this, Fare.yuan(route.quote(people)) + "/人", Ui.HERO, Ui.PRIMARY, true), 7);
+            if (selected) {
+                card.setBackground(Ui.shape(this, Ui.WHITE, 22, Ui.PRIMARY));
+                Ui.caption(card, "预计 " + route.minutes() + " 分钟");
+            }
             for (Segment segment : route.segments()) {
                 LinearLayout line = Ui.row(this);
                 LinearLayout label = Ui.column(this);
@@ -250,7 +249,7 @@ public final class DetailActivity extends BaseActivity {
                 Ui.add(card, line, 9);
             }
             if (!selected) {
-                Ui.block(card, Ui.button(this, "选此路线", false, view -> {
+                Ui.block(card, Inbox.action(this, "选此路线", R.drawable.ic_form_tick, view -> {
                     chosenRoute = route.id();
                     drawRoutes(routes);
                     routeActions();
@@ -261,12 +260,17 @@ public final class DetailActivity extends BaseActivity {
     }
 
     private void routeActions() {
-        footer("保存计划", view -> save((Button) view));
+        Button save = footer("保存计划", view -> save((Button) view));
         RideRouteLink link = Catalog.route(chosenRoute).carpoolLink();
-        if (link != null) {
-            Ui.add(actions, Ui.button(this, "去拼车", false, view -> startActivity(
-                    PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId()))), 8);
-        }
+        if (link == null) return;
+        Button carpool = Ui.tonal(Ui.button(this, "去拼车", false, view -> startActivity(
+                PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId()))));
+        actions.removeView(save);
+        LinearLayout row = Ui.row(this);
+        Ui.weight(row, carpool);
+        row.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 10), 1));
+        Ui.weight(row, save);
+        Ui.add(actions, row, 0);
     }
 
     private void save(Button button) {
@@ -294,7 +298,7 @@ public final class DetailActivity extends BaseActivity {
         Ui.caption(details, "出发时间  " + TripTime.display(plan.departureAt()));
         Ui.caption(details, "出行人数  " + plan.partySize() + " 人");
         Ui.caption(details, "预计耗时  " + plan.durationMinutes() + " 分钟");
-        Ui.add(details, Ui.text(this, Fare.yuan(plan.quoteCents()) + "/人", 27, Ui.GREEN, true), 12);
+        Ui.add(details, Ui.text(this, Fare.yuan(plan.quoteCents()) + "/人", Ui.HERO, Ui.PRIMARY, true), 12);
         Ui.caption(details, plan.quoteDetails());
         Ui.caption(details, "保存时的参考费用");
         Ui.block(content, details);
@@ -387,11 +391,15 @@ public final class DetailActivity extends BaseActivity {
                 Catalog.ridePlace(ride.originId()).name() + "出发 · "
                         + TripTime.displayWindow(ride.departureAt(), ride.latestDepartureAt())), 0);
         LinearLayout facts = Ui.card(this, Ui.SURFACE);
-        Ui.heading(facts, "出行信息");
+        LinearLayout status = Ui.row(this);
+        Ui.weight(status, Ui.text(this, "出行信息", 18, Ui.INK, true));
+        Ui.fit(status, Ui.badge(this, "剩余 " + ride.remaining() + " 人", Ui.TINT, Ui.ON_CONTAINER));
+        Ui.add(facts, status, 0);
         if (ride.demo()) Ui.caption(facts, "演示行程，供两个本机账号练习申请与确认。");
-        Ui.caption(facts, "集合点  " + ride.meetingPoint());
+        TextView meeting = Ui.caption(facts, "集合点  " + ride.meetingPoint());
+        meeting.setTextSize(16);
+        meeting.setTextColor(Ui.INK);
         Ui.caption(facts, "发起人  " + session.displayNameFor(ride.ownerId()));
-        Ui.add(facts, Ui.text(this, "剩余 " + ride.remaining() + " 人", 24, Ui.GREEN, true), 12);
         if (ride.groupSize() > 0) Ui.caption(facts, "发起方 " + ride.groupSize() + " 人，占 " + ride.occupiedSeats() + " 座");
         Ui.caption(facts, "招募 " + ride.capacity() + " 人 · 已确认 " + ride.confirmed() + " 人");
         Ui.block(content, facts);

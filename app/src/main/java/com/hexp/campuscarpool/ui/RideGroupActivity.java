@@ -89,15 +89,10 @@ public final class RideGroupActivity extends BaseActivity {
         scroll = findViewById(R.id.detail_scroll);
         content = findViewById(R.id.detail_content);
         actions = findViewById(R.id.detail_actions);
-        LinearLayout header = findViewById(R.id.detail_header);
-        Ui.fit(header, Ui.button(this, "返回", false, view -> finish()));
-        TextView title = Ui.text(this, "同行小群", 23, Ui.INK, true);
-        Ui.pad(title, 12, 0);
-        title.setAccessibilityHeading(true);
-        Ui.weight(header, title);
-        cancelledStatus = Ui.badge(this, "已取消", Ui.CREAM, Ui.ERROR);
+        Ui.detailHeader(this, "同行小群");
+        cancelledStatus = Ui.badge(this, "已取消", Ui.WARM, Ui.ERROR);
         cancelledStatus.setVisibility(View.GONE);
-        Ui.fit(header, cancelledStatus);
+        Ui.fit(findViewById(R.id.detail_header), cancelledStatus);
         setupComposer();
         Ui.caption(content, "正在读取同行小群…");
     }
@@ -184,7 +179,7 @@ public final class RideGroupActivity extends BaseActivity {
     }
 
     private void addMessage(LinearLayout parent, GroupMessage message) {
-        LinearLayout card = Ui.card(this, account.equals(message.senderId()) ? Ui.SAGE : Ui.SURFACE);
+        LinearLayout card = Ui.card(this, account.equals(message.senderId()) ? Ui.SECONDARY_CONTAINER : Ui.SURFACE);
         Ui.add(card, Ui.text(this, session.displayNameFor(message.senderId()) + " · "
                 + TripTime.display(message.createdAt()), 13, Ui.MUTED, true), 0);
         if (message.messageType() == MessageType.PHOTO) {
@@ -200,10 +195,16 @@ public final class RideGroupActivity extends BaseActivity {
         }
         if (message.messageType() == MessageType.LOCATION
                 && message.latitude() != null && message.longitude() != null) {
-            Ui.add(card, Ui.text(this, coordinates(message.latitude(), message.longitude()), 15, Ui.GREEN, true), 6);
+            Ui.add(card, Ui.text(this, coordinates(message.latitude(), message.longitude()), 15, Ui.PRIMARY, true), 6);
         }
         if (message.text() != null) Ui.add(card, Ui.text(this, message.text(), 16, Ui.INK, false), 6);
-        Ui.add(parent, card, 10);
+        LinearLayout.LayoutParams bubble = new LinearLayout.LayoutParams(-2, -2);
+        boolean mine = account.equals(message.senderId());
+        bubble.gravity = mine ? android.view.Gravity.END : android.view.Gravity.START;
+        bubble.topMargin = Ui.dp(this, 8);
+        if (mine) bubble.setMarginStart(Ui.dp(this, 28));
+        else bubble.setMarginEnd(Ui.dp(this, 28));
+        parent.addView(card, bubble);
     }
 
     private ImageView image(String description) {
@@ -252,8 +253,11 @@ public final class RideGroupActivity extends BaseActivity {
     private void setupComposer() {
         attachment = Ui.column(this);
         Ui.add(actions, attachment, 0);
-        composer = Ui.field(actions, R.id.ride_group_draft, "消息或说明", "写消息，也可为附件加说明",
+        composer = Ui.input(this, R.id.ride_group_draft, "写消息或添加附件说明",
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, GroupDraft.TEXT_LIMIT * 2);
+        composer.setBackground(Ui.shape(this, Ui.WHITE, 22, 0));
+        Ui.pad(composer, 16, 9);
+        Ui.add(actions, composer, 0);
         composer.setSingleLine(false);
         composer.setMaxLines(2);
         composerStatus = Ui.caption(actions, "");
@@ -265,9 +269,13 @@ public final class RideGroupActivity extends BaseActivity {
         positionButton.setId(R.id.ride_group_location);
         sendButton = Ui.button(this, "发送", true, view -> send());
         sendButton.setId(R.id.ride_group_send);
+        Ui.pad(photoButton, 4, 8);
+        Ui.pad(sendButton, 4, 8);
         Ui.weight(controls, photoButton);
         controls.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 6), 1));
-        Ui.weight(controls, positionButton);
+        // Leave room for the longer location label on a narrow screen.
+        Ui.pad(positionButton, 3, 8);
+        controls.addView(positionButton, new LinearLayout.LayoutParams(0, -2, 1.6f));
         controls.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 6), 1));
         Ui.weight(controls, sendButton);
         Ui.add(actions, controls, 8);
