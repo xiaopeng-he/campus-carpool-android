@@ -9,7 +9,7 @@ public final class Catalog {
     public static final String ORIGIN = "丰台校区";
     public static final String CAMPUS_ID = "fengtai";
 
-    private static final Place CAMPUS = new Place(CAMPUS_ID, ORIGIN, "校区", "丰台", "", "");
+    private static final Place CAMPUS = new Place(CAMPUS_ID, ORIGIN, "校区", "丰台", "中央民族大学丰台校区", "");
 
     public record Place(String id, String name, String category, String area, String address,
                         String description) {}
@@ -21,6 +21,10 @@ public final class Catalog {
     }
 
     public record Route(String id, String placeId, String name, List<Segment> segments) {
+        public boolean isDirectCarpool() {
+            return segments.size() == 1 && segments.get(0).shared();
+        }
+
         public int minutes() {
             int sum = 0;
             for (Segment segment : segments) sum += segment.minutes();

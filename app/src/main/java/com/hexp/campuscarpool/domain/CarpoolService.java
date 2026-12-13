@@ -24,6 +24,10 @@ public final class CarpoolService {
         this.clock = clock;
     }
 
+    public CommunityService community() {
+        return new CommunityService(store, userId, clock);
+    }
+
     public long savePlan(String routeId, int partySize, long departureAt) {
         requireFuture(departureAt);
         if (partySize < 1 || partySize > 4) throw new RuleViolation("出行人数须为 1 至 4 人。");
@@ -54,6 +58,9 @@ public final class CarpoolService {
             requireFuture(departureAt);
             Plan plan = getMyPlan(planId);
             if (plan.rideId() != 0) throw new RuleViolation("这份计划已经发布拼车。");
+            if (Catalog.route(plan.routeId()).segments().stream().noneMatch(Catalog.Segment::shared)) {
+                throw new RuleViolation("这条路线没有可拼车的路段。");
+            }
             return store.insertRide(planId, userId, Catalog.CAMPUS_ID, plan.placeId(),
                     departureAt, latestDepartureAt, meeting, capacity, RidePreferences.NONE);
         });

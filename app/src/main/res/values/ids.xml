@@ -2,6 +2,7 @@
 <resources>
     <item name="account_action" type="id" />
     <item name="nav_rides" type="id" />
+    <item name="nav_routes" type="id" />
     <item name="nav_places" type="id" />
     <item name="nav_account" type="id" />
     <item name="plan_list" type="id" />

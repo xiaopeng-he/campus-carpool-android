@@ -25,6 +25,7 @@ import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
+import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
 import com.hexp.campuscarpool.domain.Fare;
 import com.hexp.campuscarpool.domain.RideSearch.Criteria;
 import com.hexp.campuscarpool.domain.RideSearch.Match;
@@ -43,11 +44,12 @@ import java.util.function.Function;
 
 public final class MainActivity extends BaseActivity {
     private static final int RIDES = 0;
-    private static final int PLACES = 1;
-    private static final int MINE = 2;
+    private static final int ROUTES = 1;
+    private static final int PLACES = 2;
+    private static final int MINE = 3;
     private static final int PUBLISH_RIDE = 1;
     private static final int PICK_AVATAR = 2;
-    private final Button[] navigation = new Button[3];
+    private final Button[] navigation = new Button[4];
     private LinearLayout content;
     private Button accountButton;
     private ScrollView scroll;
@@ -64,6 +66,10 @@ public final class MainActivity extends BaseActivity {
     private boolean favoritesOnly;
     private String keyword = "";
     private String category;
+    private String routePlaceId;
+    private String routePlaceName;
+    private String routeAddress;
+    private long noteId;
     private boolean managementBusy;
     private String managementNotice;
     private boolean managementNoticeError;
@@ -88,6 +94,12 @@ public final class MainActivity extends BaseActivity {
             keyword = previous.getString("keyword", "");
             category = previous.getString("category");
             favoritesOnly = previous.getBoolean("favoritesOnly");
+            routePlaceId = previous.getString("routePlaceId");
+            routePlaceName = previous.getString("routePlaceName");
+            routeAddress = previous.getString("routeAddress");
+            noteId = previous.getLong("noteId");
+        } else {
+            applyNavigation(getIntent());
         }
         setContentView(R.layout.activity_main);
         Ui.applyInsets(findViewById(R.id.main_root));
@@ -100,6 +112,35 @@ public final class MainActivity extends BaseActivity {
     @Override protected void onResume() {
         super.onResume();
         if (content != null && requireSession()) render(false);
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyNavigation(intent);
+        if (scroll != null) scroll.scrollTo(0, 0);
+    }
+
+    private void applyNavigation(Intent intent) {
+        String target = intent.getStringExtra(PhaseTwoNavigation.TARGET);
+        if (PhaseTwoNavigation.ROUTES.equals(target)) {
+            routePlaceId = intent.getStringExtra(PhaseTwoNavigation.PLACE_ID);
+            routePlaceName = intent.getStringExtra(PhaseTwoNavigation.PLACE_NAME);
+            routeAddress = intent.getStringExtra(PhaseTwoNavigation.ADDRESS);
+            tab = ROUTES;
+        } else if (PhaseTwoNavigation.RIDES.equals(target)) {
+            origin = intent.getStringExtra(PhaseTwoNavigation.ORIGIN_ID);
+            destination = intent.getStringExtra(PhaseTwoNavigation.PLACE_ID);
+            date = null;
+            earliest = null;
+            latest = null;
+            seats = 1;
+            filtersOpen = false;
+            tab = RIDES;
+        } else if (PhaseTwoNavigation.NOTE.equals(target)) {
+            noteId = intent.getLongExtra(PhaseTwoNavigation.NOTE_ID, 0);
+            tab = PLACES;
+        }
     }
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -136,6 +177,10 @@ public final class MainActivity extends BaseActivity {
         state.putString("keyword", keyword);
         state.putString("category", category);
         state.putBoolean("favoritesOnly", favoritesOnly);
+        state.putString("routePlaceId", routePlaceId);
+        state.putString("routePlaceName", routePlaceName);
+        state.putString("routeAddress", routeAddress);
+        state.putLong("noteId", noteId);
     }
 
     private void setupHeader() {
@@ -168,9 +213,9 @@ public final class MainActivity extends BaseActivity {
     private void setupNav() {
         LinearLayout bar = findViewById(R.id.main_navigation);
         bar.setBackgroundColor(Ui.SURFACE);
-        String[] names = {"找拼车", "发现地点", "我的"};
-        int[] ids = {R.id.nav_rides, R.id.nav_places, R.id.nav_account};
-        int[] icons = {R.drawable.ic_rides, R.drawable.ic_places, R.drawable.ic_account};
+        String[] names = {"拼车", "路线规划", "地点笔记", "我的"};
+        int[] ids = {R.id.nav_rides, R.id.nav_routes, R.id.nav_places, R.id.nav_account};
+        int[] icons = {R.drawable.ic_rides, R.drawable.ic_routes, R.drawable.ic_places, R.drawable.ic_account};
         for (int index = 0; index < names.length; index++) {
             int target = index;
             Button button = Ui.button(this, names[index], false, view -> select(target));
@@ -190,6 +235,7 @@ public final class MainActivity extends BaseActivity {
     private void select(int target) {
         Ui.hideKeyboard(this);
         if (target != MINE) managementNotice = null;
+        if (target == PLACES) noteId = 0;
         tab = target;
         render(true);
     }
@@ -209,7 +255,8 @@ public final class MainActivity extends BaseActivity {
         findViewById(R.id.main_root).setBackgroundColor(Ui.PAPER);
         switch (tab) {
             case RIDES -> rides(ticket);
-            case PLACES -> places();
+            case ROUTES -> routes();
+            case PLACES -> notes(ticket);
             case MINE -> mine(ticket);
             default -> throw new IllegalStateException("Unknown tab " + tab);
         }
@@ -277,6 +324,10 @@ public final class MainActivity extends BaseActivity {
         if (!hasPeers) {
             if (filtered) {
                 Ui.empty(result, "暂无符合条件的同学行程", "可以调整出发地、目的地、时段或空位条件。");
+                if (origin != null && destination != null && !origin.equals(destination)) {
+                    Ui.block(result, Ui.button(this, "发布这段拼车", true, view -> startActivityForResult(
+                            PhaseTwoNavigation.publish(this, origin, destination), PUBLISH_RIDE)));
+                }
             } else {
                 Ui.empty(result, "暂无其他同学的行程", "有新行程时会在这里显示。");
             }
@@ -445,10 +496,79 @@ public final class MainActivity extends BaseActivity {
                 }).setNegativeButton("取消", null).show();
     }
 
+    private void routes() {
+        Ui.heading(content, "路线规划");
+        Ui.caption(content, "出发地  " + Catalog.ORIGIN);
+        String placeName = routePlaceId == null ? routePlaceName : Catalog.ridePlace(routePlaceId).name();
+        Ui.block(content, Ui.button(this, placeName == null ? "选择目的地" : placeName,
+                false, view -> chooseRoutePlace()));
+        if (routePlaceId == null || Catalog.CAMPUS_ID.equals(routePlaceId)) {
+            if (placeName != null) {
+                if (routeAddress != null && !routeAddress.trim().isEmpty()) Ui.caption(content, routeAddress);
+                Ui.empty(content, "暂未收录该地点的参考路线", "也可以选择已收录的目的地查看参考方案。");
+            }
+            return;
+        }
+        for (Catalog.Route route : Catalog.getRoutes(routePlaceId)) {
+            LinearLayout card = Cards.listCard(this, route.name(), route.minutes() + " 分钟", false);
+            for (Catalog.Segment segment : route.segments()) {
+                Ui.caption(card, segment.mode() + " · " + segment.description());
+            }
+            if (route.isDirectCarpool()) {
+                Ui.block(card, Ui.button(this, "去拼车", true, view -> startActivity(
+                        PhaseTwoNavigation.rideSearch(this, Catalog.CAMPUS_ID, route.placeId()))));
+            }
+            Ui.block(content, card);
+        }
+        Ui.block(content, Ui.button(this, "比较与保存路线", false,
+                view -> openPlace(DetailActivity.ROUTES, routePlaceId)));
+    }
+
+    private void chooseRoutePlace() {
+        List<Catalog.Place> places = Catalog.places();
+        String[] labels = places.stream().map(Catalog.Place::name).toArray(String[]::new);
+        new AlertDialog.Builder(this).setTitle("选择目的地").setItems(labels, (dialog, index) -> {
+            routePlaceId = places.get(index).id();
+            routePlaceName = null;
+            routeAddress = null;
+            render(true);
+        }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void notes(int ticket) {
+        if (noteId > 0) {
+            long selectedNote = noteId;
+            query(service -> service.community().getNote(selectedNote), note -> {
+                if (ticket == revision) showNote(note);
+            }, error -> showError(content, ticket, error));
+            return;
+        }
+        places();
+        query(service -> service.community().listNotes(null, null), entries -> {
+            if (ticket != revision || entries.isEmpty()) return;
+            LinearLayout notes = Ui.column(this);
+            Ui.heading(notes, "同学的笔记");
+            for (PlaceNote note : entries) {
+                Ui.block(notes, Ui.button(this, note.title() + " · " + note.placeName(), false,
+                        view -> startActivity(PhaseTwoNavigation.note(this, note.id()))));
+            }
+            content.addView(notes, 1);
+        }, error -> showError(content, ticket, error));
+    }
+
+    private void showNote(PlaceNote note) {
+        Ui.block(content, Ui.button(this, "返回笔记列表", false, view -> select(PLACES)));
+        Ui.heading(content, note.title());
+        Ui.caption(content, note.placeName() + " · " + note.address());
+        Ui.caption(content, note.content());
+        Ui.block(content, Ui.button(this, "查看路线", true, view -> startActivity(
+                PhaseTwoNavigation.routes(this, note.placeId(), note.placeName(), note.address()))));
+    }
+
     private void places() {
         FrameLayout banner = Cards.photoPanel(this, R.drawable.campus_discovery_banner, 0xec142d22, 0x10142d22);
         LinearLayout headline = Ui.column(this);
-        TextView heading = Ui.text(this, "发现地点", 26, Ui.WHITE, true);
+        TextView heading = Ui.text(this, "地点笔记", 26, Ui.WHITE, true);
         heading.setAccessibilityHeading(true);
         Ui.add(headline, heading, 0);
         Ui.add(headline, Ui.text(this, "从丰台校区出发", 14, 0xfff3f2e1, false), 2);
@@ -543,7 +663,8 @@ public final class MainActivity extends BaseActivity {
                 else updatePlaceFavorite((Button) view, place, saved.contains(place.id()));
             });
             updatePlaceFavorite(star, place, favorite);
-            Ui.weight(actions, Ui.button(this, "查看路线", false, view -> openPlace(DetailActivity.PLACE, place.id())));
+            Ui.weight(actions, Ui.button(this, "查看路线", false, view -> startActivity(
+                    PhaseTwoNavigation.routes(this, place.id(), place.name(), place.address()))));
             LinearLayout.LayoutParams favoriteLayout = new LinearLayout.LayoutParams(-2, -2);
             favoriteLayout.setMarginStart(Ui.dp(this, 8));
             actions.addView(star, favoriteLayout);
