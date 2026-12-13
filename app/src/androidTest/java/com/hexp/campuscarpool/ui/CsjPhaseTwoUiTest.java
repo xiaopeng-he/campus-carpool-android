@@ -117,6 +117,20 @@ public final class CsjPhaseTwoUiTest {
         else signIn(previousAccount);
     }
 
+    @Test public void pendingApplicationsOnMultipleRidesOpenTheOwnersPublishedList() {
+        long first = publish("demo_a", "garden", "东门");
+        long second = publish("demo_a", "west", "南广场");
+        actor("demo_b").apply(first);
+        actor("demo_b").apply(second);
+
+        signIn("demo_a");
+        MainActivity home = (MainActivity) start(new Intent(context, MainActivity.class));
+        dialogClick("查看申请");
+        waitText(home, "我的发布");
+        waitText(home, "1 条申请待确认");
+        assertTrue(main(() -> home.findViewById(R.id.my_published_list).isShown()));
+    }
+
     @Test public void incomingRouteFiltersAnExistingMainAndPrefillsOnlyEndpoints() throws Exception {
         String wrongMeeting = "不属于园博园这段的集合点";
         publish("demo_b", "west", wrongMeeting);

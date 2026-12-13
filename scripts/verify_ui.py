@@ -129,18 +129,21 @@ class Device:
             self.tap("切换账号", ident="android:id/button1")
         self.find(ident=res("login_action"))
 
-    def login(self, account):
+    def login(self, account, *, expect_pending=False):
         self.tap(f"同学 {account}")
         self.tap(ident=res("login_action"))
-        self.find(ident=res("nav_rides"))
+        if expect_pending:
+            self.expect("拼车申请提醒", "你有 1 条拼车申请待确认。")
+        else:
+            self.find(ident=res("nav_rides"))
 
     def open_account_switch(self, account=None):
         self.tap(None if account is None else f"同学 {account}", ident=res("account_action"))
 
-    def switch_account(self, current, following):
+    def switch_account(self, current, following, *, expect_pending=False):
         self.open_account_switch(current)
         self.tap("切换账号", ident="android:id/button1")
-        self.login(following)
+        self.login(following, expect_pending=expect_pending)
 
     def mine(self, tab):
         self.tap(ident=res("nav_account"))
@@ -244,9 +247,9 @@ def check_carpool(device):
     device.screenshot("03-common-departure-window")
     apply_ride(device, meeting)
     device.back_to_main()
-    device.switch_account("B", "A")
-    device.mine("我的发布")
-    open_ride(device, meeting)
+    device.switch_account("B", "A", expect_pending=True)
+    device.tap("查看申请")
+    device.expect(meeting_label(meeting))
     device.tap("确认申请", scroll=True)
     device.expect("已满", "剩余 0 人", "已确认")
     device.screenshot("04-owner-confirmation")

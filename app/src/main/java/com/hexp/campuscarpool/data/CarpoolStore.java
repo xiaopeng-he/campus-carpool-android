@@ -14,7 +14,9 @@ import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripRecords.Status;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 public final class CarpoolStore extends SQLiteOpenHelper {
@@ -266,6 +268,21 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     public List<Ride> ridesForOwner(String userId) {
         return rides(RIDE_QUERY + " WHERE r.owner_id = ? ORDER BY r.departure_at, r.id",
                 new String[]{userId});
+    }
+
+    public Map<Long, Integer> pendingApplicationsForOwner(String userId, long now) {
+        Map<Long, Integer> pending = new LinkedHashMap<>();
+        String sql = "SELECT r.id, COUNT(CASE WHEN a.status = ? THEN 1 END) AS pending "
+                + "FROM rides r JOIN applications a ON a.ride_id = r.id "
+                + "WHERE r.owner_id = ? AND r.cancelled = 0 AND r.latest_departure_at > ? "
+                + "GROUP BY r.id, r.capacity "
+                + "HAVING pending > 0 AND COUNT(CASE WHEN a.status = ? THEN 1 END) < r.capacity "
+                + "ORDER BY r.latest_departure_at, r.id";
+        try (Cursor rows = getReadableDatabase().rawQuery(sql,
+                new String[]{Status.PENDING.name(), userId, number(now), Status.CONFIRMED.name()})) {
+            while (rows.moveToNext()) pending.put(rows.getLong(0), rows.getInt(1));
+        }
+        return pending;
     }
 
     private List<Ride> rides(String query, String[] args) {

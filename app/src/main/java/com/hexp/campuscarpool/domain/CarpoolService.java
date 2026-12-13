@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 public final class CarpoolService {
     private final CarpoolStore store;
@@ -162,6 +163,10 @@ public final class CarpoolService {
 
     public List<Ride> listMyRides() {
         return store.ridesForOwner(userId);
+    }
+
+    public Map<Long, Integer> pendingApplicationsForMyRides() {
+        return store.pendingApplicationsForOwner(userId, clock.millis());
     }
 
     public Application getMyApplication(long rideId) {

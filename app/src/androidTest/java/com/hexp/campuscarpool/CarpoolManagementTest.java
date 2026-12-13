@@ -80,6 +80,30 @@ public final class CarpoolManagementTest {
         assertEquals(1, as("demo_a").getRide(ride).remaining());
     }
 
+    @Test public void onlyActionableRequestsOnOwnedRidesCountAsPending() {
+        long upcoming = ride(2);
+        long otherUpcoming = ride(2);
+        long cancelled = ride(1);
+        long filled = ride(1);
+        long remote = as("demo_b").publishRide("fengtai", "west", departure, latest, "西门", 1);
+        as("demo_b").apply(upcoming);
+        long withdrawing = as("c").apply(upcoming);
+        as("demo_b").apply(otherUpcoming);
+        as("demo_b").apply(cancelled);
+        long accepted = as("demo_b").apply(filled);
+        as("c").apply(filled);
+        as("demo_a").apply(remote);
+
+        as("c").withdrawApplication(withdrawing);
+        as("demo_a").cancelRide(cancelled);
+        as("demo_a").confirm(accepted);
+        reopen();
+
+        assertEquals(java.util.Map.of(upcoming, 1, otherUpcoming, 1), as("demo_a").pendingApplicationsForMyRides());
+        assertEquals(java.util.Map.of(remote, 1), as("demo_b").pendingApplicationsForMyRides());
+        assertTrue(at("demo_a", latest).pendingApplicationsForMyRides().isEmpty());
+    }
+
     @Test public void cancellationDeadlineIsLatestNotEarliestAndEqualityIsRejected() {
         long first = ride(1);
         assertEquals(first, at("demo_b", departure + 1).searchRides(null, null).get(0).id());

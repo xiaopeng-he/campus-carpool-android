@@ -42,6 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -52,6 +53,7 @@ public final class MainActivity extends BaseActivity {
     private static final int MINE = 3;
     private static final int PUBLISH_RIDE = 1;
     private static final int PICK_AVATAR = 2;
+    private static final int MY_PUBLISHED = 1;
     private final Button[] navigation = new Button[4];
     private LinearLayout content;
     private Button accountButton;
@@ -75,6 +77,8 @@ public final class MainActivity extends BaseActivity {
     private long noteId;
     private PlaceNotesPage notePage;
     private boolean placeCatalogOpen;
+    private boolean resumed;
+    private boolean pendingPromptShown;
     private boolean managementBusy;
     private String managementNotice;
     private boolean managementNoticeError;
@@ -86,6 +90,7 @@ public final class MainActivity extends BaseActivity {
         if (previous != null) {
             tab = previous.getInt("tab");
             history = previous.getInt("history");
+            pendingPromptShown = previous.getBoolean("pendingPromptShown");
             origin = previous.getString("origin");
             destination = previous.getString("destination");
             String savedDate = previous.getString("date");
@@ -118,7 +123,35 @@ public final class MainActivity extends BaseActivity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (content != null && requireSession()) render(false);
+        if (content == null || !requireSession()) return;
+        resumed = true;
+        render(false);
+        if (!pendingPromptShown) {
+            query(CarpoolService::pendingApplicationsForMyRides, this::showPendingApplications, error -> {});
+        }
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    private void showPendingApplications(Map<Long, Integer> pendingByRide) {
+        if (!resumed || pendingPromptShown || pendingByRide.isEmpty()) return;
+        pendingPromptShown = true;
+        int count = pendingByRide.values().stream().mapToInt(Integer::intValue).sum();
+        new AlertDialog.Builder(this)
+                .setTitle("拼车申请提醒")
+                .setMessage("你有 " + count + " 条拼车申请待确认。")
+                .setNegativeButton("稍后处理", null)
+                .setPositiveButton("查看申请", (dialog, which) -> {
+                    if (pendingByRide.size() == 1) {
+                        openDetail(DetailActivity.RIDE, pendingByRide.keySet().iterator().next());
+                    } else {
+                        history = MY_PUBLISHED;
+                        select(MINE);
+                    }
+                }).show();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -179,6 +212,7 @@ public final class MainActivity extends BaseActivity {
         super.onSaveInstanceState(state);
         state.putInt("tab", tab);
         state.putInt("history", history);
+        state.putBoolean("pendingPromptShown", pendingPromptShown);
         state.putString("origin", origin);
         state.putString("destination", destination);
         state.putString("date", date == null ? null : date.toString());
@@ -710,7 +744,8 @@ public final class MainActivity extends BaseActivity {
     }
 
     private record ProfileRecords(List<Plan> plans, List<Ride> rides, List<AppliedRide> applications,
-                                  List<PlaceNote> notes, List<PlaceNote> favorites) {}
+                                  List<PlaceNote> notes, List<PlaceNote> favorites,
+                                  Map<Long, Integer> pendingByRide) {}
 
     private void mine(int ticket) {
         ProfileTheme theme = ProfileTheme.FOREST;
@@ -750,7 +785,7 @@ public final class MainActivity extends BaseActivity {
         query(service -> {
             CommunityService community = service.community();
             return new ProfileRecords(service.listMyPlans(), service.listMyRides(), service.listMyApplications(),
-                    community.listMyNotes(), community.listFavoriteNotes());
+                    community.listMyNotes(), community.listFavoriteNotes(), service.pendingApplicationsForMyRides());
         }, data -> {
             if (ticket == revision) showProfileRecords(records, data, current);
         }, error -> showError(records, ticket, error));
@@ -924,7 +959,7 @@ public final class MainActivity extends BaseActivity {
                     showPlans(plans, data.plans());
                 }
             }
-            case 1 -> {
+            case MY_PUBLISHED -> {
                 result.setId(R.id.my_published_list);
                 if (data.rides().isEmpty()) {
                     profileEmpty(result, "还没有发布", "有想一起走的行程，可以发给同学看。",
@@ -933,7 +968,9 @@ public final class MainActivity extends BaseActivity {
                                 startActivityForResult(new Intent(this, PublishRideActivity.class), PUBLISH_RIDE);
                             });
                 }
-                for (Ride ride : data.rides()) addOwnedRide(result, ride);
+                for (Ride ride : data.rides()) {
+                    addOwnedRide(result, ride, data.pendingByRide().getOrDefault(ride.id(), 0));
+                }
             }
             case 2 -> {
                 result.setId(R.id.application_list);
@@ -988,8 +1025,11 @@ public final class MainActivity extends BaseActivity {
         Ui.block(result, card);
     }
 
-    private void addOwnedRide(LinearLayout result, Ride ride) {
+    private void addOwnedRide(LinearLayout result, Ride ride, int pending) {
         LinearLayout card = Cards.ride(this, ride, ride.label(System.currentTimeMillis()));
+        if (pending > 0) {
+            Ui.add(card, Ui.text(this, pending + " 条申请待确认", 14, Ui.GREEN, true), 8);
+        }
         Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
         if (ride.canCancel(System.currentTimeMillis())) {
             Button cancel = Ui.button(this, "取消拼车", false, null);
