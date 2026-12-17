@@ -25,6 +25,7 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 public final class PublishRideActivity extends BaseActivity {
@@ -48,12 +49,14 @@ public final class PublishRideActivity extends BaseActivity {
     private Air air = Air.DISCUSS;
     private Luggage luggage = Luggage.DISCUSS;
     private boolean saving;
+    private String publishRequestId = UUID.randomUUID().toString();
 
     @Override protected void onCreate(Bundle previous) {
         super.onCreate(previous);
         if (!requireSession()) return;
         if (previous != null) {
             preferencesOpen = previous.getBoolean("preferencesOpen");
+            publishRequestId = previous.getString("publishRequestId", publishRequestId);
             originId = previous.getString("origin");
             placeId = previous.getString("destination");
             window = Window.valueOf(previous.getString("window", Window.DISCUSS.name()));
@@ -126,6 +129,7 @@ public final class PublishRideActivity extends BaseActivity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putString("publishRequestId", publishRequestId);
         state.putBoolean("preferencesOpen", preferencesOpen);
         state.putString("origin", originId);
         state.putString("destination", placeId);
@@ -262,7 +266,7 @@ public final class PublishRideActivity extends BaseActivity {
         button.setEnabled(false);
         button.setText("正在发布…");
         query(service -> service.publishGroupRide(values.originId(), values.placeId(), values.departureAt(),
-                values.latestDepartureAt(), values.meetingPoint(), group, occupied, preferences), rideId -> {
+                values.latestDepartureAt(), values.meetingPoint(), group, occupied, preferences, publishRequestId), rideId -> {
             setResult(RESULT_OK);
             finish();
         }, error -> {

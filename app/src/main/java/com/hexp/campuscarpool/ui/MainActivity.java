@@ -6,6 +6,8 @@ import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -41,6 +43,7 @@ import com.hexp.campuscarpool.domain.TripTime;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -79,6 +82,11 @@ public final class MainActivity extends BaseActivity {
     private boolean placeCatalogOpen;
     private boolean resumed;
     private boolean pendingPromptShown;
+    private final Handler pendingHandler = new Handler(Looper.getMainLooper());
+    private final Runnable pendingPoll = this::refreshSharedPending;
+    private Map<Long, Integer> sharedPending = Collections.emptyMap();
+    private boolean pendingQueryRunning;
+    private AlertDialog pendingDialog;
     private boolean managementBusy;
     private String managementNotice;
     private boolean managementNoticeError;
@@ -126,21 +134,46 @@ public final class MainActivity extends BaseActivity {
         if (content == null || !requireSession()) return;
         resumed = true;
         render(false);
-        if (!pendingPromptShown) {
+        if (sharedDemo()) {
+            refreshSharedPending();
+        } else if (!pendingPromptShown) {
             query(CarpoolService::pendingApplicationsForMyRides, this::showPendingApplications, error -> {});
         }
     }
 
     @Override protected void onPause() {
         resumed = false;
+        pendingHandler.removeCallbacks(pendingPoll);
         super.onPause();
     }
 
+    private void refreshSharedPending() {
+        if (!resumed || pendingQueryRunning) return;
+        pendingQueryRunning = true;
+        query(CarpoolService::pendingApplicationsForMyRides, pending -> {
+            showPendingApplications(pending);
+            finishPendingPoll();
+        }, error -> finishPendingPoll());
+    }
+
+    private void finishPendingPoll() {
+        pendingQueryRunning = false;
+        if (resumed) pendingHandler.postDelayed(pendingPoll, 3000);
+    }
+
     private void showPendingApplications(Map<Long, Integer> pendingByRide) {
-        if (!resumed || pendingPromptShown || pendingByRide.isEmpty()) return;
-        pendingPromptShown = true;
+        if (!resumed || pendingDialog != null) return;
+        if (sharedDemo()) {
+            boolean hasNew = pendingByRide.entrySet().stream()
+                    .anyMatch(item -> item.getValue() > sharedPending.getOrDefault(item.getKey(), 0));
+            sharedPending = pendingByRide;
+            if (!hasNew) return;
+        } else {
+            if (pendingPromptShown || pendingByRide.isEmpty()) return;
+            pendingPromptShown = true;
+        }
         int count = pendingByRide.values().stream().mapToInt(Integer::intValue).sum();
-        new AlertDialog.Builder(this)
+        pendingDialog = new AlertDialog.Builder(this)
                 .setTitle("拼车申请提醒")
                 .setMessage("你有 " + count + " 条拼车申请待确认。")
                 .setNegativeButton("稍后处理", null)
@@ -151,7 +184,9 @@ public final class MainActivity extends BaseActivity {
                         history = MY_PUBLISHED;
                         select(MINE);
                     }
-                }).show();
+                }).create();
+        pendingDialog.setOnDismissListener(dialog -> pendingDialog = null);
+        pendingDialog.show();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -325,6 +360,7 @@ public final class MainActivity extends BaseActivity {
         TextView title = Ui.text(this, "同学行程", 20, Ui.INK, true);
         title.setAccessibilityHeading(true);
         Ui.weight(feedHeader, title);
+        if (sharedDemo()) Ui.fit(feedHeader, Ui.button(this, "刷新", false, view -> render(false)));
         Ui.fit(feedHeader, Ui.button(this, filtersOpen ? "收起筛选" : "筛选", false, view -> {
             filtersOpen = !filtersOpen;
             render(false);

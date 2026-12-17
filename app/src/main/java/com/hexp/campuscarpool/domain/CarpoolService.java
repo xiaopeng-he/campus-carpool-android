@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-public final class CarpoolService {
+public class CarpoolService {
     private final CarpoolStore store;
     private final String userId;
     private final Clock clock;
@@ -87,6 +87,13 @@ public final class CarpoolService {
         }
         return publishRide(originId, placeId, departureAt, latestDepartureAt, meetingPoint,
                 Ride.PASSENGER_SEATS - occupied, preferences, people);
+    }
+
+    public long publishGroupRide(String originId, String placeId, long departureAt, long latestDepartureAt,
+                                 String meetingPoint, int people, int occupied, RidePreferences preferences,
+                                 String requestId) {
+        return publishGroupRide(originId, placeId, departureAt, latestDepartureAt,
+                meetingPoint, people, occupied, preferences);
     }
 
     private long publishRide(String originId, String placeId, long departureAt, long latestDepartureAt,

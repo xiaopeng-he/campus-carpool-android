@@ -124,6 +124,9 @@ public final class DetailActivity extends BaseActivity {
         label.setAccessibilityHeading(true);
         label.setPadding(Ui.dp(this, 12), 0, 0, 0);
         Ui.weight(header, label);
+        if (sharedDemo() && RIDE.equals(kind)) {
+            Ui.fit(header, Ui.button(this, "刷新", false, view -> loadRide()));
+        }
     }
 
     private void staticPage(Runnable page) {
@@ -328,6 +331,11 @@ public final class DetailActivity extends BaseActivity {
             finish();
             return;
         }
+        if (sharedDemo()) {
+            startActivity(PhaseTwoNavigation.publish(this, link.originId(), link.placeId()));
+            finish();
+            return;
+        }
         reset();
         if (departure == 0) departure = plan.departureAt();
         String originName = Catalog.ridePlace(link.originId()).name();
@@ -422,7 +430,7 @@ public final class DetailActivity extends BaseActivity {
         } else if (upcoming && ride.remaining() > 0) {
             footer("申请加入", view -> apply((Button) view, ride.id()));
         }
-        if (CommunityService.isRideGroupMember(ride, session.active(), page.application())) {
+        if (!sharedDemo() && CommunityService.isRideGroupMember(ride, session.active(), page.application())) {
             footer("进入同行小群", view -> startActivity(PhaseTwoNavigation.group(this, ride.id())))
                     .setId(R.id.ride_group_entry);
         }

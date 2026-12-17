@@ -8,7 +8,9 @@ import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.Log;
 
+import com.hexp.campuscarpool.BuildConfig;
 import com.hexp.campuscarpool.data.CarpoolStore;
+import com.hexp.campuscarpool.data.SharedCarpoolService;
 import com.hexp.campuscarpool.data.Session;
 import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.RuleViolation;
@@ -49,11 +51,19 @@ abstract class BaseActivity extends Activity {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
     }
 
+    final boolean sharedDemo() {
+        return !BuildConfig.SHARED_CARPOOL_URL.isEmpty();
+    }
+
     final <T> void query(Function<CarpoolService, T> task, Consumer<T> complete, Consumer<String> error) {
         String account = session.active();
         DATABASE.execute(() -> {
             try {
-                T result = task.apply(new CarpoolService(store, account, Clock.systemUTC()));
+                Clock clock = Clock.systemUTC();
+                CarpoolService service = sharedDemo()
+                        ? new SharedCarpoolService(store, account, clock)
+                        : new CarpoolService(store, account, clock);
+                T result = task.apply(service);
                 deliver(account, () -> complete.accept(result));
             } catch (RuleViolation rejected) {
                 deliver(account, () -> error.accept(rejected.getMessage()));

@@ -12,6 +12,15 @@
 
 路线、耗时和费用均为演示参考。出发日期和时间按北京时间处理。
 
+## 双模拟器演示
+
+1. 在项目根目录启动后端。Windows 可双击 `scripts/start-shared-demo.cmd`，也可在终端运行 `python scripts/shared_carpool_server.py`。后端只监听电脑的 `127.0.0.1:8765`，数据库保存在 `build/shared-carpool.sqlite3`。
+2. 在 Android Studio 的 Build Variants 里选择 `sharedDemo`，在两台 Android 模拟器上都运行「校园拼车双机版」，分别登录同学 A 和同学 B。也可以用 `gradlew.bat assembleSharedDemo` 生成安装包。
+3. A 发布后，B 在「同学行程」点击「刷新」，打开同一条帖子并申请。A 停在主页面时会自动弹出申请提醒。A 确认后，B 在拼车详情点击「刷新」查看结果。
+4. 双机版同步拼车帖子、申请、撤回、确认、取消和座位。地点笔记、个人设置和保存的路线使用每台模拟器的本机数据。需要演示同行小群时，使用普通 `debug` 版在同一台模拟器切换账号。
+
+两台模拟器都通过 `10.0.2.2:8765` 访问电脑上的后端。电脑浏览器可以打开 `http://127.0.0.1:8765/health` 检查服务是否正在运行。演示后关闭后端窗口即可。
+
 ## 从源码运行
 
 Gradle 使用 **JDK 25**，Java 源码兼容级别为 **Java 17**。需要 **Android SDK Platform 35**、Android SDK Build-Tools 36.0.0 和 Platform-Tools。工程通过 Gradle Wrapper 固定 Gradle 9.6.0，使用 Android Gradle Plugin 9.4.0。

@@ -15,6 +15,24 @@ android {
         testInstrumentationRunner = 'androidx.test.runner.AndroidJUnitRunner'
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    defaultConfig {
+        buildConfigField 'String', 'SHARED_CARPOOL_URL', '""'
+    }
+
+    buildTypes {
+        sharedDemo {
+            initWith debug
+            applicationIdSuffix '.shared'
+            versionNameSuffix '-shared'
+            matchingFallbacks = ['debug']
+            buildConfigField 'String', 'SHARED_CARPOOL_URL', '"http://10.0.2.2:8765"'
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
