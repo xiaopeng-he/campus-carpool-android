@@ -52,6 +52,39 @@ public final class PhaseTwoFoundationTest {
         for (File photo : photos) photo.delete();
     }
 
+    @Test public void upgradingExistingNotesKeepsDataAndCountsOneLikePerAccount() {
+        var alice = as("demo_a").community();
+        long note = alice.publishNote("summer-palace", null, null, Category.OUTDOORS,
+                "湖边散步", "周末慢慢走。", List.of());
+        long comment = alice.addComment(note, "下次一起");
+        alice.setNoteFavorite(note, true);
+
+        SQLiteDatabase legacy = store.getWritableDatabase();
+        legacy.execSQL("DROP TABLE note_likes");
+        legacy.setVersion(7);
+        store.close();
+        store = new CarpoolStore(context, DB);
+
+        alice = as("demo_a").community();
+        var bob = as("demo_b").community();
+        assertEquals("颐和园", bob.getNote(note).placeName());
+        assertEquals(comment, bob.listComments(note).get(0).id());
+        assertTrue(alice.isNoteFavorite(note));
+        assertEquals(0, bob.noteLikes(note).count());
+        assertEquals(1, alice.setNoteLiked(note, true).count());
+        assertEquals(1, alice.setNoteLiked(note, true).count());
+        assertFalse(bob.noteLikes(note).liked());
+        assertEquals(2, bob.setNoteLiked(note, true).count());
+        assertEquals(1, alice.setNoteLiked(note, false).count());
+        assertFalse(alice.noteLikes(note).liked());
+        assertTrue(bob.noteLikes(note).liked());
+
+        store.close();
+        store = new CarpoolStore(context, DB);
+        assertTrue(as("demo_b").community().noteLikes(note).liked());
+        assertEquals(1, as("demo_a").community().noteLikes(note).count());
+    }
+
     @Test public void notesUseCatalogIdsAndKeepPhotosCommentsAndFavoritesAcrossReopen() throws IOException {
         var alice = as("demo_a").community();
         var bob = as("demo_b").community();
@@ -130,13 +163,13 @@ public final class PhaseTwoFoundationTest {
         alice.cancelRide(ride);
 
         SQLiteDatabase db = store.getWritableDatabase();
-        for (String table : Arrays.asList("ride_group_messages", "note_favorites", "note_comments",
+        for (String table : Arrays.asList("ride_group_messages", "note_likes", "note_favorites", "note_comments",
                 "note_photos", "place_notes")) {
             db.execSQL("DROP TABLE " + table);
         }
         db.setVersion(6);
         reopen();
-        assertEquals(7, store.getWritableDatabase().getVersion());
+        assertEquals(8, store.getWritableDatabase().getVersion());
         assertEquals(ride, as("demo_a").getMyPlan(plan).rideId());
         assertEquals(Status.CONFIRMED, as("demo_b").getMyApplication(ride).status());
         assertTrue(as("demo_b").community().getRideGroup(ride).ride().cancelled());

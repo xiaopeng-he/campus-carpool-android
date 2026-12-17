@@ -20,6 +20,7 @@ import android.widget.TextView;
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.domain.CommunityRecords.Category;
 import com.hexp.campuscarpool.domain.CommunityRecords.NoteComment;
+import com.hexp.campuscarpool.domain.CommunityRecords.NoteLikes;
 import com.hexp.campuscarpool.domain.CommunityRecords.NotePhoto;
 import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
 import com.hexp.campuscarpool.domain.CommunityService;
@@ -32,10 +33,10 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 
 final class PlaceNotesPage {
-    private record FeedItem(PlaceNote note, Bitmap cover) {}
+    private record FeedItem(PlaceNote note, Bitmap cover, long likes) {}
     private record DisplayPhoto(NotePhoto photo, Bitmap image) {}
     private record Detail(PlaceNote note, List<DisplayPhoto> images, List<NoteComment> comments,
-                          boolean favorite) {}
+                          boolean favorite, NoteLikes likes) {}
 
     private final BaseActivity activity;
     private String keyword = "";
@@ -131,7 +132,7 @@ final class PlaceNotesPage {
             List<FeedItem> entries = new ArrayList<>();
             for (PlaceNote note : community.listNotes(search, filter)) {
                 Bitmap cover = note.photos().isEmpty() ? null : image(community, note.photos().get(0), 420);
-                entries.add(new FeedItem(note, cover));
+                entries.add(new FeedItem(note, cover, community.noteLikes(note.id()).count()));
             }
             return entries;
         }, entries -> {
@@ -154,7 +155,8 @@ final class PlaceNotesPage {
         if (entry.cover() != null) addPhoto(card, imageView(entry.cover()), 144, 0);
         Ui.add(card, Ui.badge(activity, note.category().label(), Ui.SAGE, Ui.FOREST), 8);
         Ui.add(card, Ui.text(activity, note.title(), 19, Ui.INK, true), 8);
-        Ui.caption(card, note.placeName() + " · " + activity.session.displayNameFor(note.authorId()));
+        Ui.caption(card, note.placeName() + " · " + activity.session.displayNameFor(note.authorId())
+                + " · " + entry.likes() + " 赞");
         Ui.clickable(card, view -> activity.startActivity(PhaseTwoNavigation.note(activity, note.id())));
         Ui.block(result, card);
     }
@@ -170,7 +172,8 @@ final class PlaceNotesPage {
                 Bitmap bitmap = image(community, photo, 760);
                 if (bitmap != null) gallery.add(new DisplayPhoto(photo, bitmap));
             }
-            return new Detail(note, gallery, community.listComments(noteId), community.isNoteFavorite(noteId));
+            return new Detail(note, gallery, community.listComments(noteId), community.isNoteFavorite(noteId),
+                    community.noteLikes(noteId));
         }, data -> {
             if (!current.getAsBoolean()) return;
             result.removeAllViews();
@@ -196,13 +199,36 @@ final class PlaceNotesPage {
             addPhoto(article, view, 186, 10);
         }
         Ui.block(result, article);
-        addFavorite(result, note.id(), data.favorite(), current);
+        LinearLayout reactions = Ui.row(activity);
+        Ui.weight(reactions, likeButton(note.id(), data.likes(), current));
+        reactions.addView(new View(activity), new LinearLayout.LayoutParams(Ui.dp(activity, 8), 1));
+        Ui.weight(reactions, favoriteButton(note.id(), data.favorite(), current));
+        Ui.block(result, reactions);
         Ui.block(result, Ui.button(activity, "查看路线", true, view -> activity.startActivity(
                 PhaseTwoNavigation.routes(activity, note.placeId(), note.placeName(), note.address()))));
         addCommentSection(result, note.id(), data.comments(), current);
     }
 
-    private void addFavorite(LinearLayout result, long noteId, boolean favorite, BooleanSupplier current) {
+    private Button likeButton(long noteId, NoteLikes initial, BooleanSupplier current) {
+        Button button = Ui.button(activity, "", false, view -> {
+            Button clicked = (Button) view;
+            boolean requested = !clicked.isSelected();
+            clicked.setEnabled(false);
+            activity.query(service -> service.community().setNoteLiked(noteId, requested), saved -> {
+                if (current.getAsBoolean()) updateLike(clicked, saved);
+            }, error -> restore(clicked, error, current));
+        });
+        updateLike(button, initial);
+        return button;
+    }
+
+    private void updateLike(Button button, NoteLikes likes) {
+        button.setSelected(likes.liked());
+        button.setText((likes.liked() ? "取消点赞" : "点赞") + " · " + likes.count());
+        button.setEnabled(true);
+    }
+
+    private Button favoriteButton(long noteId, boolean favorite, BooleanSupplier current) {
         Button button = Ui.button(activity, "", false, view -> {
             Button clicked = (Button) view;
             boolean requested = !clicked.isSelected();
@@ -215,7 +241,7 @@ final class PlaceNotesPage {
             }, error -> restore(clicked, error, current));
         });
         updateFavorite(button, favorite);
-        Ui.block(result, button);
+        return button;
     }
 
     private void updateFavorite(Button button, boolean favorite) {

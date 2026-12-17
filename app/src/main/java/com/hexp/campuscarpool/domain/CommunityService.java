@@ -8,6 +8,7 @@ import com.hexp.campuscarpool.domain.CommunityRecords.Category;
 import com.hexp.campuscarpool.domain.CommunityRecords.GroupMessage;
 import com.hexp.campuscarpool.domain.CommunityRecords.MessageType;
 import com.hexp.campuscarpool.domain.CommunityRecords.NoteComment;
+import com.hexp.campuscarpool.domain.CommunityRecords.NoteLikes;
 import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
 import com.hexp.campuscarpool.domain.CommunityRecords.RideGroup;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
@@ -102,6 +103,18 @@ public final class CommunityService {
     public void setNoteFavorite(long noteId, boolean favorite) {
         requireNote(noteId);
         data.setFavorite(noteId, userId, favorite);
+    }
+
+    public NoteLikes noteLikes(long noteId) {
+        return data.noteLikes(noteId, userId);
+    }
+
+    public NoteLikes setNoteLiked(long noteId, boolean liked) {
+        return store.transaction(() -> {
+            requireNote(noteId);
+            data.setLike(noteId, userId, liked);
+            return noteLikes(noteId);
+        });
     }
 
     private void requireNote(long noteId) {

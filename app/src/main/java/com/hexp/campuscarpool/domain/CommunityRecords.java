@@ -23,6 +23,8 @@ public final class CommunityRecords {
                             Category category, String title, String content, long createdAt,
                             List<NotePhoto> photos) {}
 
+    public record NoteLikes(long count, boolean liked) {}
+
     public record NotePhoto(long id, long noteId, String localPath, int sortOrder) {}
 
     public record NoteComment(long id, long noteId, String authorId, String content, long createdAt) {}
