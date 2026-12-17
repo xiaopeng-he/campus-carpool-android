@@ -174,6 +174,7 @@ def check_routes(device):
     device.tap(ident=res("nav_routes"))
     device.tap("选择目的地", scroll=True)
     device.tap("北京西站", ident="android:id/text1")
+    device.tap("查询路线")
     device.tap("比较与保存路线", scroll=True)
     device.expect("¥36.00/人", "¥6.00/人")
     device.tap("3 人")
