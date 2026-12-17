@@ -556,9 +556,17 @@ public final class MainActivity extends BaseActivity {
 
     private void routes() {
         Ui.heading(content, "路线规划");
+        int swapSize = Ui.dp(this, 48);
+        int gap = Ui.dp(this, 8);
+        LinearLayout labels = Ui.row(this);
+        Ui.weight(labels, Ui.text(this, "出发地", 14, Ui.MUTED, false));
+        labels.addView(new View(this), new LinearLayout.LayoutParams(swapSize + 2 * gap, 0));
+        Ui.weight(labels, Ui.text(this, "目的地", 14, Ui.MUTED, false));
+        Ui.block(content, labels);
+
         LinearLayout endpoints = Ui.row(this);
-        Ui.weight(endpoints, routeEndpointField("出发地", routeOrigin, true));
-        Button swap = Ui.button(this, "⇅", false, view -> {
+        Ui.weight(endpoints, routeEndpointButton("出发地", routeOrigin, true));
+        Button swap = Ui.button(this, "⇄", false, view -> {
             RoutePlanning.Endpoint previousOrigin = routeOrigin;
             routeOrigin = routeDestination;
             routeDestination = previousOrigin;
@@ -566,10 +574,17 @@ public final class MainActivity extends BaseActivity {
             render(false);
         });
         swap.setContentDescription("交换出发地和目的地");
-        swap.setEnabled(routeOrigin.selected() && routeDestination.selected());
-        Ui.fit(endpoints, swap);
-        Ui.weight(endpoints, routeEndpointField("目的地", routeDestination, false));
-        Ui.block(content, endpoints);
+        swap.setTextSize(22);
+        Ui.pad(swap, 0, 0);
+        boolean canSwap = routeOrigin.selected() && routeDestination.selected();
+        swap.setEnabled(canSwap);
+        swap.setAlpha(canSwap ? 1f : 0.45f);
+        LinearLayout.LayoutParams swapLayout = new LinearLayout.LayoutParams(swapSize, -2);
+        swapLayout.setMargins(gap, 0, gap, 0);
+        endpoints.addView(swap, swapLayout);
+        Ui.weight(endpoints, routeEndpointButton("目的地", routeDestination, false));
+        Ui.add(content, endpoints, 4);
+        if (!routeDestination.address().isEmpty()) Ui.caption(content, routeDestination.address());
         Ui.block(content, Ui.button(this, "查询路线", true, view -> {
             routeQueried = true;
             render(false);
@@ -608,15 +623,11 @@ public final class MainActivity extends BaseActivity {
                 view -> startActivity(DetailActivity.routeComparison(this, originId, destinationId))));
     }
 
-    private LinearLayout routeEndpointField(String label, RoutePlanning.Endpoint endpoint, boolean isOrigin) {
-        LinearLayout field = Ui.column(this);
-        Ui.caption(field, label);
+    private Button routeEndpointButton(String label, RoutePlanning.Endpoint endpoint, boolean isOrigin) {
         Button picker = Ui.button(this, endpoint.name().isEmpty() ? "选择" + label : endpoint.name(),
                 false, view -> chooseRoutePlace(label, isOrigin));
         picker.setContentDescription(label + "，" + picker.getText());
-        Ui.add(field, picker, 4);
-        if (!endpoint.address().isEmpty() && !isOrigin) Ui.caption(field, endpoint.address());
-        return field;
+        return picker;
     }
 
     private void chooseRoutePlace(String label, boolean isOrigin) {
