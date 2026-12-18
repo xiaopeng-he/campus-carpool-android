@@ -20,6 +20,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.hexp.campuscarpool.R;
+import com.hexp.campuscarpool.data.SharedCarpoolService;
+import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.CommunityRecords.GroupMessage;
 import com.hexp.campuscarpool.domain.CommunityRecords.MessageType;
@@ -60,6 +62,20 @@ public final class RideGroupActivity extends BaseActivity {
     private boolean locating;
     private boolean sending;
     private int revision;
+    private boolean active;
+    private GroupPage shown;
+    private final Runnable refresh = () -> load(false);
+
+    private void scheduleRefresh() {
+        content.removeCallbacks(refresh);
+        if (sharedDemo() && active) content.postDelayed(refresh, 2000);
+    }
+
+    @Override protected void onPause() {
+        active = false;
+        if (content != null) content.removeCallbacks(refresh);
+        super.onPause();
+    }
     private ScrollView scroll;
     private LinearLayout content;
     private LinearLayout actions;
@@ -104,6 +120,7 @@ public final class RideGroupActivity extends BaseActivity {
             finish();
             return;
         }
+        active = true;
         load(false);
     }
 
@@ -136,16 +153,27 @@ public final class RideGroupActivity extends BaseActivity {
     }
 
     private void load(boolean followLatest) {
+        content.removeCallbacks(refresh);
         int ticket = ++revision;
         query(service -> {
+            if (service instanceof SharedCarpoolService shared) {
+                var snapshot = shared.group(rideId);
+                return new GroupPage(snapshot.group(), snapshot.messages());
+            }
             CommunityService community = service.community();
             return new GroupPage(community.getRideGroup(rideId), community.listGroupMessages(rideId));
         }, data -> {
             if (ticket != revision) return;
+            scheduleRefresh();
+            if (data.equals(shown)) return;
+            boolean follow = followLatest || (sharedDemo() && (shown == null || !scroll.canScrollVertically(1)));
+            shown = data;
             group = data.group();
-            showGroup(data.messages(), followLatest);
+            showGroup(data.messages(), follow);
         }, error -> {
             if (ticket != revision) return;
+            scheduleRefresh();
+            shown = null;
             group = null;
             updateComposer();
             content.removeAllViews();
@@ -187,11 +215,15 @@ public final class RideGroupActivity extends BaseActivity {
             ImageView image = image("群照片，点击查看大图");
             int height = Ui.dp(this, 170);
             card.addView(image, new LinearLayout.LayoutParams(-1, height));
-            query(service -> service.community().getGroupPhotoFile(rideId, message.id()), file -> {
+            query(service -> photoFile(service, message), file -> {
                 if (parent.getParent() == content) {
-                    showImage(image, file, 420, () -> openGroupPhoto(message.id()));
+                    showImage(image, file, 420, () -> openGroupPhoto(message));
                 }
-            }, error -> unavailable(image));
+            }, error -> {
+                android.util.Log.w("SharedCarpool", error);
+                unavailable(image);
+                Ui.clickable(image, view -> openGroupPhoto(message));
+            });
         }
         if (message.messageType() == MessageType.LOCATION
                 && message.latitude() != null && message.longitude() != null) {
@@ -214,8 +246,13 @@ public final class RideGroupActivity extends BaseActivity {
         return image;
     }
 
-    private void openGroupPhoto(long messageId) {
-        query(service -> service.community().getGroupPhotoFile(rideId, messageId), this::openImage, this::message);
+    private File photoFile(CarpoolService service, GroupMessage message) {
+        if (service instanceof SharedCarpoolService shared) return shared.groupPhoto(message, getCacheDir());
+        return service.community().getGroupPhotoFile(rideId, message.id());
+    }
+
+    private void openGroupPhoto(GroupMessage message) {
+        query(service -> photoFile(service, message), this::openImage, this::message);
     }
 
     private void unavailable(ImageView image) {
@@ -516,6 +553,12 @@ public final class RideGroupActivity extends BaseActivity {
         sending = true;
         updateComposer();
         query(service -> {
+            if (service instanceof SharedCarpoolService shared) {
+                File file = RideGroupMedia.storedFile(this, draft.photoPath());
+                long id = shared.sendMessage(rideId, draft, file);
+                if (file != null) RideGroupMedia.discardDraft(this, draft.photoPath());
+                return id;
+            }
             CommunityService community = service.community();
             return switch (draft.messageType()) {
                 case TEXT -> community.sendGroupText(rideId, draft.text());

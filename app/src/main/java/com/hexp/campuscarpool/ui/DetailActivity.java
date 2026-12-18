@@ -453,7 +453,7 @@ public final class DetailActivity extends BaseActivity {
         } else if (upcoming && ride.remaining() > 0) {
             footer("申请加入", view -> apply((Button) view, ride.id()));
         }
-        if (!sharedDemo() && CommunityService.isRideGroupMember(ride, session.active(), page.application())) {
+        if (CommunityService.isRideGroupMember(ride, session.active(), page.application())) {
             footer("进入同行小群", view -> startActivity(PhaseTwoNavigation.group(this, ride.id())))
                     .setId(R.id.ride_group_entry);
         }

@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import hashlib
 import hmac
 import json
 import sqlite3
@@ -42,6 +43,12 @@ CREATE TABLE IF NOT EXISTS applications (
     applicantId TEXT NOT NULL, createdAt INTEGER NOT NULL, status TEXT NOT NULL,
     UNIQUE(rideId, applicantId)
 );
+CREATE TABLE IF NOT EXISTS group_messages (
+    id INTEGER PRIMARY KEY, rideId INTEGER NOT NULL REFERENCES rides(id) ON DELETE CASCADE,
+    senderId TEXT NOT NULL, kind TEXT NOT NULL, text TEXT, latitude REAL, longitude REAL,
+    createdAt INTEGER NOT NULL, photo BLOB, digest TEXT
+);
+CREATE INDEX IF NOT EXISTS group_history ON group_messages(rideId,id);
 """
 
 
@@ -156,8 +163,49 @@ def rows(db, sql, params):
     return [dict(row) for row in db.execute(sql, params)]
 
 
+def group_action(db, account, action, body, now):
+    ride = get_ride(db, body["id"])
+    rid = ride["id"]
+    members = [ride["ownerId"]] + [row[0] for row in db.execute(
+        "SELECT applicantId FROM applications WHERE rideId=? AND status='CONFIRMED' ORDER BY id", (rid,))]
+    require(account in members, "只有发起人和已确认的同行者可以进入小群。")
+    if action == "group":
+        history = rows(db, """SELECT id,senderId,kind,text,latitude,longitude,createdAt,digest
+            FROM group_messages WHERE rideId=? ORDER BY id""", (rid,))
+        return {"ride": ride, "members": members, "messages": history}
+    if action == "group-photo":
+        row = db.execute("SELECT photo FROM group_messages WHERE rideId=? AND id=? AND kind='PHOTO'",
+                         (rid, body["messageId"])).fetchone()
+        require(row is not None, "照片不存在。")
+        return base64.b64encode(row[0]).decode("ascii")
+
+    require(not ride["cancelled"], "拼车已取消，只能查看历史消息。")
+    kind = body["kind"]
+    text = body.get("text", "").strip() or None
+    require(not text or len(text) <= 200, "文字不能超过 200 字。")
+    lat = lon = photo = digest = None
+    if kind == "TEXT":
+        require(text, "请输入消息。")
+    elif kind == "LOCATION":
+        lat, lon = body["latitude"], body["longitude"]
+        require(type(lat) in (float, int) and type(lon) in (float, int)
+                and abs(lat) <= 90 and abs(lon) <= 180, "位置无效。")
+    elif kind == "PHOTO":
+        photo = base64.b64decode(body["photo"], validate=True)
+        require(photo.startswith(b"\xff\xd8\xff") and photo.endswith(b"\xff\xd9")
+                and len(photo) <= 4 * 1024 * 1024, "请选择 4 MB 以内的照片。")
+        digest = hashlib.sha256(photo).hexdigest()
+    else:
+        raise Rejected("消息类型无效。")
+    return db.execute("""INSERT INTO group_messages
+        (rideId,senderId,kind,text,latitude,longitude,createdAt,photo,digest) VALUES(?,?,?,?,?,?,?,?,?)""",
+        (rid, account, kind, text, lat, lon, now, photo, digest)).lastrowid
+
+
 def dispatch(db, account, action, body):
     now = time.time_ns() // 1_000_000
+    if action in {"group", "group-photo", "group-send"}:
+        return group_action(db, account, action, body, now)
     if action == "list":
         return rows(db, RIDE_QUERY + " WHERE r.cancelled=0 AND r.latestDepartureAt>? ORDER BY r.departureAt,r.id", (now,))
     if action == "my-rides":
@@ -202,13 +250,20 @@ def dispatch(db, account, action, body):
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Keep the socket open while the emulator proxy drains larger photo responses.
+    protocol_version = "HTTP/1.1"
+
     def setup(self):
         super().setup()
         self.connection.settimeout(8)
 
     def reply(self, status, payload):
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if status >= 400:
+            self.close_connection = True
         self.send_response(status)
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
@@ -231,7 +286,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             require(self.path.startswith("/api/"), "接口不存在。")
             size = int(self.headers.get("Content-Length", "0"))
-            require(0 < size <= 8192, "请求内容无效。")
+            limit = 6 * 1024 * 1024 if self.path == "/api/group-send" else 8192
+            require(0 < size <= limit, "请求内容无效。")
             body = json.loads(self.rfile.read(size))
             require(isinstance(body, dict), "请求内容无效。")
             action = self.path.removeprefix("/api/")
@@ -240,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
             with closing(sqlite3.connect(self.server.database, timeout=4)) as db, db:
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA foreign_keys=ON")
-                writes = action in {"publish", "apply", "confirm", "cancel", "withdraw"}
+                writes = action in {"publish", "apply", "confirm", "cancel", "withdraw", "group-send"}
                 db.execute("BEGIN IMMEDIATE" if writes else "BEGIN")
                 result = dispatch(db, account, action, body)
         except Rejected as error:
