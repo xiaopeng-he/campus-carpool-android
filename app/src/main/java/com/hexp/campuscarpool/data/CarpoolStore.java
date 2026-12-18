@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 public final class CarpoolStore extends SQLiteOpenHelper {
-    private static final int SCHEMA_VERSION = 7;
+    private static final int SCHEMA_VERSION = 8;
     private static final String PLAN_QUERY = "SELECT p.*, COALESCE(r.id,0) AS ride_id FROM plans p "
             + "LEFT JOIN rides r ON r.plan_id = p.id";
     private static final String RIDE_QUERY = "SELECT r.*, "
@@ -53,6 +53,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         addDemoColumn(db);
         addGroupColumn(db);
         CommunityStore.createTables(db);
+        CommunityStore.createLikesTable(db);
     }
 
     private static void createRideTables(SQLiteDatabase db) {
@@ -91,7 +92,8 @@ public final class CarpoolStore extends SQLiteOpenHelper {
             throw new IllegalStateException("Unsupported schema upgrade: " + oldVersion + " → " + newVersion);
         }
         if (oldVersion < 6) upgradeRidesToVersion6(db, oldVersion);
-        CommunityStore.createTables(db);
+        if (oldVersion < 7) CommunityStore.createTables(db);
+        CommunityStore.createLikesTable(db);
     }
 
     private static void upgradeRidesToVersion6(SQLiteDatabase db, int oldVersion) {

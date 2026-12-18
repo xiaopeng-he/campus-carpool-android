@@ -276,7 +276,7 @@ public final class CsjPhaseTwoUiTest {
 
     private void verifyHistoryAndCancel(long id, boolean verifyLocation) throws IOException {
         signIn("demo_a");
-        assertEquals(7, carpool.getReadableDatabase().getVersion());
+        assertEquals(8, carpool.getReadableDatabase().getVersion());
         List<GroupMessage> messages = actor("demo_a").community().listGroupMessages(id);
         int countBeforeReply = verifyLocation ? 4 : 3;
         assertEquals(countBeforeReply, messages.size());

@@ -10,6 +10,7 @@ import com.hexp.campuscarpool.domain.CommunityRecords.Category;
 import com.hexp.campuscarpool.domain.CommunityRecords.GroupMessage;
 import com.hexp.campuscarpool.domain.CommunityRecords.MessageType;
 import com.hexp.campuscarpool.domain.CommunityRecords.NoteComment;
+import com.hexp.campuscarpool.domain.CommunityRecords.NoteLikes;
 import com.hexp.campuscarpool.domain.CommunityRecords.NotePhoto;
 import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
 import com.hexp.campuscarpool.domain.RuleViolation;
@@ -58,6 +59,12 @@ public final class CommunityStore {
                 + "OR (message_type = 'LOCATION' AND photo_path IS NULL AND latitude IS NOT NULL "
                 + "AND longitude IS NOT NULL AND latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180)))");
         db.execSQL("CREATE INDEX ride_group_messages_order ON ride_group_messages(ride_id, created_at, id)");
+    }
+
+    static void createLikesTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE note_likes (note_id INTEGER NOT NULL "
+                + "REFERENCES place_notes(id) ON DELETE CASCADE, user_id TEXT NOT NULL, "
+                + "PRIMARY KEY(note_id, user_id))");
     }
 
     public long insertNote(PlaceNote note, List<String> photoPaths) {
@@ -188,6 +195,27 @@ public final class CommunityStore {
             db.insertWithOnConflict("note_favorites", null, values, SQLiteDatabase.CONFLICT_IGNORE);
         } else {
             db.delete("note_favorites", "note_id = ? AND user_id = ?", new String[]{Long.toString(noteId), userId});
+        }
+    }
+
+    public NoteLikes noteLikes(long noteId, String userId) {
+        try (Cursor row = database.getReadableDatabase().rawQuery(
+                "SELECT COUNT(*), COALESCE(MAX(user_id = ?), 0) FROM note_likes WHERE note_id = ?",
+                new String[]{userId, Long.toString(noteId)})) {
+            row.moveToFirst();
+            return new NoteLikes(row.getLong(0), row.getInt(1) == 1);
+        }
+    }
+
+    public void setLike(long noteId, String userId, boolean liked) {
+        SQLiteDatabase db = database.getWritableDatabase();
+        if (liked) {
+            ContentValues values = new ContentValues();
+            values.put("note_id", noteId);
+            values.put("user_id", userId);
+            db.insertWithOnConflict("note_likes", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        } else {
+            db.delete("note_likes", "note_id = ? AND user_id = ?", new String[]{Long.toString(noteId), userId});
         }
     }
 

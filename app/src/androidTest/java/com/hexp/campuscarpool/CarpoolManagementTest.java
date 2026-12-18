@@ -188,7 +188,7 @@ public final class CarpoolManagementTest {
     @Test public void realVersionOneUpgradePreservesIdsForeignKeysAndAllOldStatuses() {
         seedVersionOne();
         store = new CarpoolStore(context, DB);
-        assertEquals(7, store.getReadableDatabase().getVersion());
+        assertEquals(8, store.getReadableDatabase().getVersion());
         assertEquals(71, as("demo_a").getMyPlan(41).rideId());
         assertEquals("旧费用", as("demo_a").getMyPlan(41).quoteDetails());
         assertEquals(departure, as("demo_a").getRide(71).latestDepartureAt());
@@ -250,7 +250,7 @@ public final class CarpoolManagementTest {
         }
         store = new CarpoolStore(context, DB);
         var ride = as("demo_a").getRide(71);
-        assertEquals(7, store.getReadableDatabase().getVersion());
+        assertEquals(8, store.getReadableDatabase().getVersion());
         assertEquals(Catalog.CAMPUS_ID, ride.originId());
         assertEquals(latest, ride.latestDepartureAt());
         assertTrue(ride.cancelled());
@@ -283,7 +283,7 @@ public final class CarpoolManagementTest {
         }
         store = new CarpoolStore(context, DB);
         var ride = as("demo_a").getRide(72);
-        assertEquals(7, store.getReadableDatabase().getVersion());
+        assertEquals(8, store.getReadableDatabase().getVersion());
         assertEquals(0, ride.planId());
         assertEquals("west", ride.originId());
         assertEquals("保留备注", ride.preferences().note());

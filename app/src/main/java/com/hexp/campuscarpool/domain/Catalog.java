@@ -84,7 +84,13 @@ public final class Catalog {
             new Place("mall", "荟聚购物中心", "商圈", "大兴 · 西红门",
                     "西红门镇欣宁街一带", "可安排聚餐或采购。携带较多物品时，可以比较打车分摊和公共交通。"),
             new Place("museum", "北京汽车博物馆", "文化场馆", "丰台 · 科技园",
-                    "南四环西路一带", "适合安排半日参观。对汽车技术和交通发展感兴趣的同学可以组队前往。")
+                    "南四环西路一带", "适合安排半日参观。对汽车技术和交通发展感兴趣的同学可以组队前往。"),
+            new Place("fangshan-tianjie", "房山天街", "商圈", "房山 · 良乡",
+                    "拱辰北大街与管委路交汇处", "下课后可以约同学吃饭、喝东西，在商场入口碰头。"),
+            new Place("summer-palace", "颐和园", "公园", "海淀 · 青龙桥",
+                    "颐和园北宫门", "从北宫门入园，可以留半天去昆明湖边走走。"),
+            new Place("palace-museum", "故宫", "文化场馆", "东城 · 景山前街",
+                    "故宫博物院午门入口", "提前预约参观，和同学约在午门附近碰头。")
     ));
 
     private static final List<Route> ROUTES = buildRoutes();
@@ -118,6 +124,18 @@ public final class Catalog {
                 transit("步行", "科技园一带", "汽车博物馆", 12, 0));
         addRoundTrip(routes, "museum-taxi", "museum", "直达打车", "直达打车",
                 taxi(CAMPUS_ID, "museum", "汽车博物馆", 20, 3500));
+        routes.add(outbound("fangshan-tianjie-taxi", "fangshan-tianjie", "直达打车",
+                taxi(CAMPUS_ID, "fangshan-tianjie", "房山天街", 28, 4200)));
+        routes.add(outbound("summer-palace-transit", "summer-palace", "接驳 + 地铁",
+                transit("接驳", ORIGIN, "张郭庄站", 25, 3500),
+                transit("地铁", "张郭庄站（14号线）", "北宫门站（七里庄换9号线、国家图书馆换4号线）", 62, 700),
+                transit("步行", "北宫门站", "颐和园北宫门", 5, 0)));
+        routes.add(outbound("summer-palace-taxi", "summer-palace", "直达打车",
+                taxi(CAMPUS_ID, "summer-palace", "颐和园北宫门", 55, 9800)));
+        routes.add(outbound("palace-museum-transit", "palace-museum", "接驳 + 地铁",
+                transit("接驳", ORIGIN, "张郭庄站", 25, 3500),
+                transit("地铁", "张郭庄站（14号线）", "天安门东（七里庄换9号线、军事博物馆换1号线）", 53, 600),
+                transit("步行", "天安门东站", "午门（按当日现场指引步行）", 20, 0)));
         return Collections.unmodifiableList(routes);
     }
 
@@ -182,9 +200,13 @@ public final class Catalog {
 
     private static void addRoundTrip(List<Route> routes, String id, String placeId, String name,
                                      String returnName, Segment... segments) {
-        Route route = new Route(id, CAMPUS_ID, placeId, name, Collections.unmodifiableList(Arrays.asList(segments)));
+        Route route = outbound(id, placeId, name, segments);
         routes.add(route);
         routes.add(route.reversed(returnName));
+    }
+
+    private static Route outbound(String id, String placeId, String name, Segment... segments) {
+        return new Route(id, CAMPUS_ID, placeId, name, Collections.unmodifiableList(Arrays.asList(segments)));
     }
 
     private static Segment transit(String mode, String from, String to, int minutes, int cents) {
