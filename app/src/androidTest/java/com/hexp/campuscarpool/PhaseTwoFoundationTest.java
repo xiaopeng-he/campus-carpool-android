@@ -52,6 +52,27 @@ public final class PhaseTwoFoundationTest {
         for (File photo : photos) photo.delete();
     }
 
+    @Test public void bundledDemoNotesAppearOnceAndKeepLikes() {
+        var alice = as("demo_a").community();
+        alice.ensureDemoNotes();
+        var notes = alice.listNotes(null, null);
+        assertEquals(3, notes.size());
+        for (PlaceNote note : notes) {
+            assertEquals(1, note.photos().size());
+            File photo = alice.getNotePhotoFile(note.photos().get(0).id());
+            photos.add(photo);
+            assertTrue(photo.length() > 0);
+        }
+        long id = notes.get(0).id();
+        alice.setNoteLiked(id, true);
+        reopen();
+        var bob = as("demo_b").community();
+        bob.ensureDemoNotes();
+        assertEquals(3, bob.listNotes(null, null).size());
+        assertEquals(1, bob.noteLikes(id).count());
+        assertFalse(bob.noteLikes(id).liked());
+    }
+
     @Test public void upgradingExistingNotesKeepsDataAndCountsOneLikePerAccount() {
         var alice = as("demo_a").community();
         long note = alice.publishNote("summer-palace", null, null, Category.OUTDOORS,

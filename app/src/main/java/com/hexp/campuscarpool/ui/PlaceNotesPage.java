@@ -129,6 +129,7 @@ final class PlaceNotesPage {
         if (result.getChildCount() == 0) Ui.caption(result, "正在加载笔记…");
         activity.query(service -> {
             CommunityService community = service.community();
+            community.ensureDemoNotes();
             List<FeedItem> entries = new ArrayList<>();
             for (PlaceNote note : community.listNotes(search, filter)) {
                 Bitmap cover = note.photos().isEmpty() ? null : image(community, note.photos().get(0), 420);

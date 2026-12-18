@@ -6,6 +6,8 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 
+import com.hexp.campuscarpool.R;
+import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.CommunityRecords.Category;
 import com.hexp.campuscarpool.domain.CommunityRecords.GroupMessage;
 import com.hexp.campuscarpool.domain.CommunityRecords.MessageType;
@@ -65,6 +67,44 @@ public final class CommunityStore {
         db.execSQL("CREATE TABLE note_likes (note_id INTEGER NOT NULL "
                 + "REFERENCES place_notes(id) ON DELETE CASCADE, user_id TEXT NOT NULL, "
                 + "PRIMARY KEY(note_id, user_id))");
+    }
+
+    public void ensureDemoNotes(long now) {
+        seedDemoNote("demo_a", "palace-museum", Category.EXHIBITION,
+                "故宫｜故宫留半天，慢慢逛",
+                "想挑个上午去故宫，故宫半天应该逛不完，有空的话可以考完试去玩，里面的文创也不错哈哈",
+                R.raw.demo_palace, now);
+        seedDemoNote("demo_b", "summer-palace", Category.OUTDOORS,
+                "颐和园｜想找个晴天去颐和园走走",
+                "想约个晴天去昆明湖边走走。想找个能隔着湖拍万寿山的地方，看看风景非常不错。有下周想一起去的同学拍拍我",
+                R.raw.demo_summer, now);
+        seedDemoNote("demo_a", "fangshan-tianjie", Category.FOOD,
+                "房山天街｜学校旁边的购物打卡地",
+                "周末拉几个同学去房山天街吃饭，不算很远，可以在商场东门碰头。如果有好吃的店求安利！！",
+                R.raw.demo_fangshan, now);
+    }
+
+    private void seedDemoNote(String author, String placeId, Category category, String title,
+                              String content, int resource, long now) {
+        List<String> imported = new ArrayList<>();
+        try {
+            database.transaction(() -> {
+                try (Cursor row = database.getReadableDatabase().query("place_notes",
+                        new String[]{"id"}, "author_id = ? AND place_id = ? AND title = ?",
+                        new String[]{author, placeId, title}, null, null, null)) {
+                    if (row.moveToFirst()) return null;
+                }
+                Catalog.Place place = Catalog.place(placeId);
+                Uri source = Uri.parse("android.resource://" + context.getPackageName() + "/" + resource);
+                imported.add(importPhoto(source));
+                insertNote(new PlaceNote(0, author, placeId, place.name(), place.address(), category,
+                        title, content, now, Collections.emptyList()), imported);
+                return null;
+            });
+        } catch (RuntimeException failure) {
+            imported.forEach(this::discardPhoto);
+            throw failure;
+        }
     }
 
     public long insertNote(PlaceNote note, List<String> photoPaths) {
@@ -255,7 +295,8 @@ public final class CommunityStore {
     }
 
     public String importPhoto(Uri source) {
-        if (source == null || (!"content".equals(source.getScheme()) && !"file".equals(source.getScheme()))) {
+        if (source == null || (!"content".equals(source.getScheme()) && !"file".equals(source.getScheme())
+                && !"android.resource".equals(source.getScheme()))) {
             throw new RuleViolation("请选择一张图片。");
         }
         if (!mediaDirectory.isDirectory() && !mediaDirectory.mkdirs() && !mediaDirectory.isDirectory()) {

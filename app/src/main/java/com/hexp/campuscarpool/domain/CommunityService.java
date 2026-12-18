@@ -59,6 +59,10 @@ public final class CommunityService {
         }
     }
 
+    public void ensureDemoNotes() {
+        data.ensureDemoNotes(clock.millis());
+    }
+
     public List<PlaceNote> listNotes(String keyword, Category category) {
         return data.notes(trimmed(keyword), category, null, null);
     }

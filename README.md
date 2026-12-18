@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **地点笔记**：发布图文、搜索和分类筛选、评论、收藏。从详情点「查看路线」会切到路线规划并带上目的地。
+- **地点笔记**：发布图文、搜索和分类筛选、点赞和取消点赞、评论、收藏。首次打开地点笔记会载入房山天街、颐和园、故宫三篇图文示例，从详情点「查看路线」可进入对应路线规划。[演示图片授权](docs/image-credits.md)。
 - **路线规划**：以丰台校区为出发地，从预置地点选目的地查看参考路线、比较和保存。含打车段的方案可按该段起终点筛选拼车。例如北京西站的「地铁 + 打车」方案会筛选六里桥地铁站到北京西站的拼车。
 - **发布和查找拼车**：可直接选择出发地、目的地、日期和出发时段发布。其他账号可按路线、日期、重叠时段和所需空位筛选。
 - **管理报名**：申请待确认时可撤回，空位保持不变。发起人确认后扣减空位，也可以取消整条拼车。已取消的行程退出搜索，历史报名仍可在「我的」里查看。
@@ -14,14 +14,14 @@
 
 ## 从源码运行
 
-Gradle 使用 **JDK 25**，Java 源码兼容级别为 **Java 17**。需要 **Android SDK Platform 35**、Android SDK Build-Tools 36.0.0 和 Platform-Tools。工程通过 Gradle Wrapper 固定 Gradle 9.6.0，使用 Android Gradle Plugin 9.4.0。
+Gradle 使用 **JetBrains JDK 25**，Java 源码兼容级别为 **Java 17**。需要 **Android SDK Platform 35**、Android SDK Build-Tools 36.0.0 和 Platform-Tools。工程通过 Gradle Wrapper 固定 Gradle 9.6.0，使用 Android Gradle Plugin 9.4.0。
 
 ```bash
 git clone https://github.com/xiaopeng-he/campus-carpool-android.git
 cd campus-carpool-android
 ```
 
-用 Android Studio 打开克隆或解压后的根目录，使用内置 JDK 25 或已安装的 JDK 25 进行 Gradle 同步。Windows 上请把项目放在全英文路径下。启动模拟器或连接 Android 手机，然后运行 `app`。
+用 Android Studio 打开克隆或解压后的根目录，使用内置 JDK 25 进行 Gradle 同步。Windows 上请把项目放在全英文路径下。启动模拟器或连接 Android 手机，然后运行 `app`。
 
 也可以在 Windows PowerShell 中构建和安装。命令行环境需设置 `JAVA_HOME`、`ANDROID_HOME`，并将 SDK 的 `platform-tools` 加入 PATH。
 
