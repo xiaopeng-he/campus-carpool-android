@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">校园拼车</string>
+    <string name="app_name">校园拼车单机版</string>
     <string name="demo_sign_in_error">账号或密码有误，请重新输入。</string>
     <string name="switch_account">切换账号</string>
     <string name="switch_account_description">%1$s，切换账号</string>

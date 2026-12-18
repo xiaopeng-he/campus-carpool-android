@@ -208,24 +208,18 @@ public final class CarpoolStore extends SQLiteOpenHelper {
                            long departureAt, long latestDepartureAt, String meetingPoint, int capacity,
                            RidePreferences preferences) {
         return insertRide(planId, ownerId, originId, placeId, departureAt, latestDepartureAt, meetingPoint,
-                capacity, preferences, false, 0);
+                capacity, preferences, 0);
     }
 
     public long insertGroupRide(String ownerId, String originId, String placeId, long earliest,
                                 long latest, String meeting, int capacity, RidePreferences preferences, int groupSize) {
         return insertRide(0, ownerId, originId, placeId, earliest, latest, meeting, capacity,
-                preferences, false, groupSize);
-    }
-
-    public void insertDemoRide(String ownerId, long departureAt, long latestDepartureAt,
-                               RidePreferences preferences) {
-        insertRide(0, ownerId, Catalog.CAMPUS_ID, "west", departureAt, latestDepartureAt,
-                "校区东门", 2, preferences, true, 0);
+                preferences, groupSize);
     }
 
     private long insertRide(long planId, String ownerId, String originId, String placeId,
                             long departureAt, long latestDepartureAt, String meetingPoint, int capacity,
-                            RidePreferences preferences, boolean demo, int groupSize) {
+                            RidePreferences preferences, int groupSize) {
         ContentValues values = new ContentValues();
         if (planId == 0) values.putNull("plan_id");
         else values.put("plan_id", planId);
@@ -240,7 +234,6 @@ public final class CarpoolStore extends SQLiteOpenHelper {
         values.put("air_preference", preferences.air().name());
         values.put("luggage_preference", preferences.luggage().name());
         values.put("ride_note", preferences.note());
-        values.put("is_demo", demo ? 1 : 0);
         values.put("group_size", groupSize);
         return getWritableDatabase().insertOrThrow("rides", null, values);
     }
@@ -253,7 +246,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     public List<Ride> upcomingRides(long now, String placeId, Long start, Long end) {
-        StringBuilder filter = new StringBuilder(" WHERE r.cancelled = 0 AND r.latest_departure_at > ?");
+        StringBuilder filter = new StringBuilder(" WHERE r.cancelled = 0 AND r.is_demo = 0 AND r.latest_departure_at > ?");
         List<String> args = new ArrayList<>();
         args.add(number(now));
         if (placeId != null) {
@@ -269,7 +262,7 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     }
 
     public List<Ride> ridesForOwner(String userId) {
-        return rides(RIDE_QUERY + " WHERE r.owner_id = ? ORDER BY r.departure_at, r.id",
+        return rides(RIDE_QUERY + " WHERE r.owner_id = ? AND r.is_demo = 0 ORDER BY r.departure_at, r.id",
                 new String[]{userId});
     }
 

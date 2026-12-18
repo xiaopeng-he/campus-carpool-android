@@ -125,22 +125,19 @@ public final class CarpoolTransactionTest {
         assertThrows(RuleViolation.class, () -> expiredOwner.confirm(pending));
     }
 
-    @Test public void practiceRideCanBeRequestedAndConfirmed() {
+    @Test public void legacyPracticeRideIsNotListedAsAnActualPublication() {
         CarpoolService a = as("demo_a");
         CarpoolService b = as("demo_b");
-        a.ensurePracticeRide();
-        a.ensurePracticeRide();
-        var rides = a.searchRides(null, null);
-        assertEquals(1, rides.size());
-        var ride = rides.get(0);
-        assertTrue(ride.demo());
-        assertEquals("demo_b", ride.ownerId());
-        long application = a.apply(ride.id());
-        assertEquals(Status.PENDING, a.getMyApplication(ride.id()).status());
-        assertThrows(RuleViolation.class, () -> a.apply(ride.id()));
-        b.confirm(application);
-        assertEquals(Status.CONFIRMED, a.listMyApplications().get(0).application().status());
-        assertEquals(1, a.getRide(ride.id()).remaining());
+        long practice = b.publishRide("fengtai", "west", departure, departure, "校区东门", 2);
+        store.getWritableDatabase().execSQL("UPDATE rides SET is_demo = 1 WHERE id = ?",
+                new Object[]{practice});
+        assertTrue(a.searchRides(null, null).isEmpty());
+        assertTrue(b.listMyRides().isEmpty());
+
+        long actual = a.publishRide("fengtai", "west", departure, departure, "丰台校区东门", 1);
+        assertEquals(actual, b.searchRides(null, null).get(0).id());
+        assertEquals(actual, a.listMyRides().get(0).id());
+        assertTrue(b.listMyApplications().isEmpty());
     }
 
     @Test public void oneTravelerCanReserveTwoSeatsForLuggage() {

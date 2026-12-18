@@ -26,6 +26,7 @@ android {
     buildTypes {
         sharedDemo {
             initWith debug
+            isDefault = true
             applicationIdSuffix '.shared'
             versionNameSuffix '-shared'
             matchingFallbacks = ['debug']

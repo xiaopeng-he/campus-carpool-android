@@ -608,7 +608,6 @@ public final class MainActivity extends BaseActivity {
         Ui.caption(result, "正在读取拼车…");
         Criteria criteria = new Criteria(origin, destination, date, earliest, latest, seats);
         query(service -> {
-            if (activeFilters.isEmpty()) service.ensurePracticeRide();
             List<Match> matches = service.searchMatchingRides(criteria);
             Map<Long, Application> applications = new java.util.HashMap<>();
             for (AppliedRide applied : service.listMyApplications()) {

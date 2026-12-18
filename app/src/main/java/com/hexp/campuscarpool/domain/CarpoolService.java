@@ -139,30 +139,6 @@ public class CarpoolService {
         return store.upcomingRides(after, placeId, start, end);
     }
 
-    /** Adds a local practice ride only if this demo account has no upcoming peer rides. */
-    public void ensurePracticeRide() {
-        String owner = switch (userId) {
-            case "demo_a" -> "demo_b";
-            case "demo_b" -> "demo_a";
-            default -> null;
-        };
-        if (owner == null || hasPeerRide()) return;
-        store.transaction(() -> {
-            if (!hasPeerRide()) {
-                LocalDate tomorrow = TripTime.local(clock.millis()).toLocalDate().plusDays(1);
-                store.insertDemoRide(owner, TripTime.instant(tomorrow.atTime(9, 0)),
-                        TripTime.instant(tomorrow.atTime(10, 0)),
-                        new RidePreferences(RidePreferences.Window.CLOSED, RidePreferences.Air.ON,
-                                RidePreferences.Luggage.SUITCASE, "赶火车，希望准时出发。"));
-            }
-            return null;
-        });
-    }
-
-    private boolean hasPeerRide() {
-        return searchRides(null, null).stream().anyMatch(ride -> !ride.ownerId().equals(userId));
-    }
-
     public Ride getRide(long rideId) {
         Ride ride = store.ride(rideId);
         if (ride == null) throw new RuleViolation("拼车帖子不存在。");

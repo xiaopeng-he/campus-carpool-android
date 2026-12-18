@@ -53,10 +53,6 @@ public final class SharedCarpoolService extends CarpoolService {
         return call("publish", body, response -> response.getLong("result"));
     }
 
-    @Override public void ensurePracticeRide() {
-        // The shared feed contains only posts made by the demo participants.
-    }
-
     @Override public List<RideSearch.Match> searchMatchingRides(RideSearch.Criteria criteria) {
         return RideSearch.match(list("list", new JSONObject(), SharedCarpoolService::ride), criteria, clock.millis());
     }
