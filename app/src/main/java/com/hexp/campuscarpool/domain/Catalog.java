@@ -124,18 +124,26 @@ public final class Catalog {
                 transit("步行", "科技园一带", "汽车博物馆", 12, 0));
         addRoundTrip(routes, "museum-taxi", "museum", "直达打车", "直达打车",
                 taxi(CAMPUS_ID, "museum", "汽车博物馆", 20, 3500));
-        routes.add(outbound("fangshan-tianjie-taxi", "fangshan-tianjie", "直达打车",
-                taxi(CAMPUS_ID, "fangshan-tianjie", "房山天街", 28, 4200)));
+        addRoundTrip(routes, "fangshan-tianjie-taxi", "fangshan-tianjie", "直达打车", "直达打车",
+                taxi(CAMPUS_ID, "fangshan-tianjie", "房山天街", 28, 4200));
         routes.add(outbound("summer-palace-transit", "summer-palace", "接驳 + 地铁",
                 transit("接驳", ORIGIN, "张郭庄站", 25, 3500),
                 transit("地铁", "张郭庄站（14号线）", "北宫门站（七里庄换9号线、国家图书馆换4号线）", 62, 700),
                 transit("步行", "北宫门站", "颐和园北宫门", 5, 0)));
-        routes.add(outbound("summer-palace-taxi", "summer-palace", "直达打车",
-                taxi(CAMPUS_ID, "summer-palace", "颐和园北宫门", 55, 9800)));
+        routes.add(route("summer-palace-transit-return", "summer-palace", CAMPUS_ID, "地铁 + 接驳",
+                transit("步行", "颐和园北宫门", "北宫门站", 5, 0),
+                transit("地铁", "北宫门站（4号线）", "张郭庄站（国家图书馆换9号线、七里庄换14号线）", 62, 700),
+                transit("接驳", "张郭庄站", ORIGIN, 25, 3500)));
+        addRoundTrip(routes, "summer-palace-taxi", "summer-palace", "直达打车", "直达打车",
+                taxi(CAMPUS_ID, "summer-palace", "颐和园北宫门", 55, 9800));
         routes.add(outbound("palace-museum-transit", "palace-museum", "接驳 + 地铁",
                 transit("接驳", ORIGIN, "张郭庄站", 25, 3500),
                 transit("地铁", "张郭庄站（14号线）", "天安门东（七里庄换9号线、军事博物馆换1号线）", 53, 600),
                 transit("步行", "天安门东站", "午门（按当日现场指引步行）", 20, 0)));
+        routes.add(route("palace-museum-transit-return", "palace-museum", CAMPUS_ID, "地铁 + 接驳",
+                transit("步行", "故宫", "天安门东站（按当日现场指引步行）", 20, 0),
+                transit("地铁", "天安门东站（1号线）", "张郭庄站（军事博物馆换9号线、七里庄换14号线）", 53, 600),
+                transit("接驳", "张郭庄站", ORIGIN, 25, 3500)));
         return Collections.unmodifiableList(routes);
     }
 
@@ -206,7 +214,11 @@ public final class Catalog {
     }
 
     private static Route outbound(String id, String placeId, String name, Segment... segments) {
-        return new Route(id, CAMPUS_ID, placeId, name, Collections.unmodifiableList(Arrays.asList(segments)));
+        return route(id, CAMPUS_ID, placeId, name, segments);
+    }
+
+    private static Route route(String id, String originId, String placeId, String name, Segment... segments) {
+        return new Route(id, originId, placeId, name, Collections.unmodifiableList(Arrays.asList(segments)));
     }
 
     private static Segment transit(String mode, String from, String to, int minutes, int cents) {
