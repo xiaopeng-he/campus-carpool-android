@@ -17,7 +17,11 @@ public final class Catalog {
     public record Place(String id, String name, String category, String area, String address,
                         String description) {}
 
-    public record Segment(String mode, String description, int minutes, int cents, RideRouteLink carpoolLink) {
+    public record Segment(String mode, String from, String to, int minutes, int cents, RideRouteLink carpoolLink) {
+        public String description() {
+            return from + " → " + to;
+        }
+
         public boolean shared() {
             return carpoolLink != null;
         }
@@ -25,9 +29,14 @@ public final class Catalog {
         public int perPerson(int partySize) {
             return Fare.perPerson(cents, shared(), partySize);
         }
+
+        private Segment reversed() {
+            RideRouteLink link = shared() ? new RideRouteLink(carpoolLink.placeId(), carpoolLink.originId()) : null;
+            return new Segment(mode, to, from, minutes, cents, link);
+        }
     }
 
-    public record Route(String id, String placeId, String name, List<Segment> segments) {
+    public record Route(String id, String originId, String placeId, String name, List<Segment> segments) {
         public RideRouteLink carpoolLink() {
             for (Segment segment : segments) {
                 if (segment.shared()) return segment.carpoolLink();
@@ -55,6 +64,14 @@ public final class Catalog {
             }
             return String.join("\n", lines);
         }
+
+        private Route reversed(String returnName) {
+            List<Segment> reversed = new ArrayList<>();
+            for (int index = segments.size() - 1; index >= 0; index--) {
+                reversed.add(segments.get(index).reversed());
+            }
+            return new Route(id + "-return", placeId, originId, returnName, Collections.unmodifiableList(reversed));
+        }
     }
 
     private static final List<Place> PLACES = Collections.unmodifiableList(Arrays.asList(
@@ -70,31 +87,39 @@ public final class Catalog {
                     "南四环西路一带", "适合安排半日参观。对汽车技术和交通发展感兴趣的同学可以组队前往。")
     ));
 
-    private static final List<Route> ROUTES = Collections.unmodifiableList(Arrays.asList(
-            route("west-transfer", "west", "地铁 + 打车",
-                    transit("地铁", ORIGIN + " → " + LIULIQIAO.name(), 24, 600),
-                    taxi(LIULIQIAO.id(), "west", "北京西站", 18, 3000)),
-            route("west-transit", "west", "公共交通",
-                    transit("公交", "丰台校区 → 地铁站", 16, 200),
-                    transit("地铁", "地铁站 → 北京西站", 36, 500)),
-            route("garden-transit", "garden", "公交 + 地铁",
-                    transit("公交", "丰台校区 → 换乘点", 17, 200),
-                    transit("地铁", "换乘点 → 园博园站", 37, 500),
-                    transit("步行", "园博园站 → 园区入口", 9, 0)),
-            route("garden-taxi", "garden", "直达打车", taxi(CAMPUS_ID, "garden", "园博园入口", 38, 6200)),
-            route("books-transit", "books", "公共交通",
-                    transit("地铁", "丰台校区附近 → 华威桥一带", 46, 600),
-                    transit("步行", "下车点 → 首都图书馆", 10, 0)),
-            route("books-taxi", "books", "直达打车", taxi(CAMPUS_ID, "books", "首都图书馆", 44, 7600)),
-            route("mall-transit", "mall", "公交 + 地铁",
-                    transit("公交", "丰台校区 → 换乘点", 15, 200),
-                    transit("地铁", "换乘点 → 西红门站", 29, 500)),
-            route("mall-taxi", "mall", "直达打车", taxi(CAMPUS_ID, "mall", "荟聚购物中心", 31, 5100)),
-            route("museum-transit", "museum", "公共交通",
-                    transit("公交", "丰台校区 → 科技园一带", 26, 200),
-                    transit("步行", "下车点 → 汽车博物馆", 12, 0)),
-            route("museum-taxi", "museum", "直达打车", taxi(CAMPUS_ID, "museum", "汽车博物馆", 20, 3500))
-    ));
+    private static final List<Route> ROUTES = buildRoutes();
+
+    private static List<Route> buildRoutes() {
+        List<Route> routes = new ArrayList<>();
+        addRoundTrip(routes, "west-transfer", "west", "地铁 + 打车", "打车 + 地铁",
+                transit("地铁", ORIGIN, LIULIQIAO.name(), 24, 600),
+                taxi(LIULIQIAO.id(), "west", "北京西站", 18, 3000));
+        addRoundTrip(routes, "west-transit", "west", "公共交通", "公共交通",
+                transit("公交", ORIGIN, "地铁站", 16, 200),
+                transit("地铁", "地铁站", "北京西站", 36, 500));
+        addRoundTrip(routes, "garden-transit", "garden", "公交 + 地铁", "地铁 + 公交",
+                transit("公交", ORIGIN, "换乘点", 17, 200),
+                transit("地铁", "换乘点", "园博园站", 37, 500),
+                transit("步行", "园博园站", "园区入口", 9, 0));
+        addRoundTrip(routes, "garden-taxi", "garden", "直达打车", "直达打车",
+                taxi(CAMPUS_ID, "garden", "园博园入口", 38, 6200));
+        addRoundTrip(routes, "books-transit", "books", "公共交通", "公共交通",
+                transit("地铁", "丰台校区附近", "华威桥一带", 46, 600),
+                transit("步行", "华威桥一带", "首都图书馆", 10, 0));
+        addRoundTrip(routes, "books-taxi", "books", "直达打车", "直达打车",
+                taxi(CAMPUS_ID, "books", "首都图书馆", 44, 7600));
+        addRoundTrip(routes, "mall-transit", "mall", "公交 + 地铁", "地铁 + 公交",
+                transit("公交", ORIGIN, "换乘点", 15, 200),
+                transit("地铁", "换乘点", "西红门站", 29, 500));
+        addRoundTrip(routes, "mall-taxi", "mall", "直达打车", "直达打车",
+                taxi(CAMPUS_ID, "mall", "荟聚购物中心", 31, 5100));
+        addRoundTrip(routes, "museum-transit", "museum", "公共交通", "公共交通",
+                transit("公交", ORIGIN, "科技园一带", 26, 200),
+                transit("步行", "科技园一带", "汽车博物馆", 12, 0));
+        addRoundTrip(routes, "museum-taxi", "museum", "直达打车", "直达打车",
+                taxi(CAMPUS_ID, "museum", "汽车博物馆", 20, 3500));
+        return Collections.unmodifiableList(routes);
+    }
 
     private Catalog() {}
 
@@ -137,9 +162,13 @@ public final class Catalog {
 
     public static List<Route> getRoutes(String placeId) {
         place(placeId);
+        return getRoutes(CAMPUS_ID, placeId);
+    }
+
+    public static List<Route> getRoutes(String originId, String placeId) {
         List<Route> matches = new ArrayList<>();
         for (Route route : ROUTES) {
-            if (route.placeId().equals(placeId)) matches.add(route);
+            if (route.originId().equals(originId) && route.placeId().equals(placeId)) matches.add(route);
         }
         return matches;
     }
@@ -151,16 +180,19 @@ public final class Catalog {
         throw new RuleViolation("请先选择一条路线。");
     }
 
-    private static Route route(String id, String placeId, String name, Segment... segments) {
-        return new Route(id, placeId, name, Collections.unmodifiableList(Arrays.asList(segments)));
+    private static void addRoundTrip(List<Route> routes, String id, String placeId, String name,
+                                     String returnName, Segment... segments) {
+        Route route = new Route(id, CAMPUS_ID, placeId, name, Collections.unmodifiableList(Arrays.asList(segments)));
+        routes.add(route);
+        routes.add(route.reversed(returnName));
     }
 
-    private static Segment transit(String mode, String description, int minutes, int cents) {
-        return new Segment(mode, description, minutes, cents, null);
+    private static Segment transit(String mode, String from, String to, int minutes, int cents) {
+        return new Segment(mode, from, to, minutes, cents, null);
     }
 
     private static Segment taxi(String originId, String placeId, String dropOff, int minutes, int cents) {
-        String description = ridePlace(originId).name() + " → " + dropOff;
-        return new Segment("打车", description, minutes, cents, new RideRouteLink(originId, placeId));
+        return new Segment("打车", ridePlace(originId).name(), dropOff, minutes, cents,
+                new RideRouteLink(originId, placeId));
     }
 }

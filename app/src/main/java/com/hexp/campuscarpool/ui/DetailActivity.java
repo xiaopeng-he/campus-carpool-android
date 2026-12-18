@@ -57,6 +57,10 @@ public final class DetailActivity extends BaseActivity {
                 .putExtra("id", id).putExtra("placeId", placeId);
     }
 
+    static Intent routeComparison(Context context, String originId, String placeId) {
+        return request(context, ROUTES, 0, placeId).putExtra(PhaseTwoNavigation.ORIGIN_ID, originId);
+    }
+
     @Override protected void onCreate(Bundle previous) {
         super.onCreate(previous);
         if (!requireSession()) return;
@@ -178,11 +182,20 @@ public final class DetailActivity extends BaseActivity {
     }
 
     private void showRoutes() {
-        Place place = Catalog.place(placeId);
-        List<Route> options = Catalog.getRoutes(placeId);
-        if (chosenRoute == null) chosenRoute = options.get(0).id();
+        String originId = getIntent().getStringExtra(PhaseTwoNavigation.ORIGIN_ID);
+        if (originId == null) originId = Catalog.CAMPUS_ID;
+        List<Route> options = Catalog.getRoutes(originId, placeId);
+        if (options.isEmpty()) {
+            Ui.empty(content, "暂无参考方案", "请返回路线规划重新选择起终点。");
+            return;
+        }
+        Place place = Catalog.ridePlace(placeId);
+        if (options.stream().noneMatch(route -> route.id().equals(chosenRoute))) {
+            chosenRoute = options.get(0).id();
+        }
         if (departure == 0) departure = Ui.defaultTime();
-        Ui.add(content, Cards.titleCard(this, "演示费用", place.name(), "丰台校区出发 · 选一条路线保存计划"), 0);
+        Ui.add(content, Cards.titleCard(this, "演示费用", place.name(),
+                Catalog.ridePlace(originId).name() + "出发 · 选一条路线保存计划"), 0);
 
         LinearLayout controls = Ui.card(this, Ui.SURFACE);
         Ui.heading(controls, "出行人数");
@@ -290,8 +303,9 @@ public final class DetailActivity extends BaseActivity {
 
     private void showPlan(Plan plan) {
         reset();
-        Ui.add(content, Cards.titleCard(this, "我的计划", Catalog.place(plan.placeId()).name(),
-                "丰台校区出发 · " + plan.routeName()), 0);
+        Route route = Catalog.route(plan.routeId());
+        Ui.add(content, Cards.titleCard(this, "我的计划", Catalog.ridePlace(plan.placeId()).name(),
+                Catalog.ridePlace(route.originId()).name() + "出发 · " + plan.routeName()), 0);
         LinearLayout details = Ui.card(this, Ui.SURFACE);
         Ui.heading(details, "行程安排");
         Ui.caption(details, "出发时间  " + TripTime.display(plan.departureAt()));
@@ -304,7 +318,7 @@ public final class DetailActivity extends BaseActivity {
         if (plan.rideId() > 0) {
             footer("查看已发布的拼车", view -> openDetail(RIDE, plan.rideId()));
         } else {
-            RideRouteLink link = Catalog.route(plan.routeId()).carpoolLink();
+            RideRouteLink link = route.carpoolLink();
             if (link != null) {
                 footer("去拼车", view -> startActivity(
                         PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId())));

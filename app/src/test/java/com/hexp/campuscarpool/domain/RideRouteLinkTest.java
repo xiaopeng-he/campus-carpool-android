@@ -29,4 +29,33 @@ public final class RideRouteLinkTest {
         assertNull(RideRouteLink.fromSelection("丰台校区", "garden"));
         assertThrows(RuleViolation.class, () -> new RideRouteLink("fengtai", "unknown"));
     }
+
+    @Test public void eachPopularPlaceHasRoutesInBothDirections() {
+        for (Catalog.Place place : Catalog.places()) {
+            var outbound = Catalog.getRoutes(Catalog.CAMPUS_ID, place.id());
+            var inbound = Catalog.getRoutes(place.id(), Catalog.CAMPUS_ID);
+            assertFalse(outbound.isEmpty());
+            assertEquals(outbound.size(), inbound.size());
+            for (Catalog.Route route : outbound) {
+                Catalog.Route returnRoute = Catalog.route(route.id() + "-return");
+                assertTrue(inbound.contains(returnRoute));
+                assertEquals(route.minutes(), returnRoute.minutes());
+                assertEquals(route.quote(3), returnRoute.quote(3));
+            }
+        }
+        assertTrue(Catalog.getRoutes("west", "garden").isEmpty());
+        assertTrue(Catalog.getRoutes("west", "west").isEmpty());
+        assertTrue(Catalog.getRoutes("west", null).isEmpty());
+    }
+
+    @Test public void westStationReturnReversesTheSegmentsAndOnlyLinksTheTaxiLeg() {
+        Catalog.Route route = Catalog.route("west-transfer-return");
+        assertEquals("west", route.originId());
+        assertEquals(Catalog.CAMPUS_ID, route.placeId());
+        assertEquals("打车 + 地铁", route.name());
+        assertEquals("北京西站 → 六里桥地铁站", route.segments().get(0).description());
+        assertEquals("六里桥地铁站 → 丰台校区", route.segments().get(1).description());
+        assertEquals(new RideRouteLink("west", "liuliqiao"), route.carpoolLink());
+        assertNull(route.segments().get(1).carpoolLink());
+    }
 }

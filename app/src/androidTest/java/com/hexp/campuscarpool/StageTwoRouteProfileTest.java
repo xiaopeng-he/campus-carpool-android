@@ -65,7 +65,7 @@ public final class StageTwoRouteProfileTest {
                     tap(activity, "查看路线");
                     awaitText(activity, "湖边书店");
                     awaitText(activity, "东门外");
-                    awaitText(activity, "暂未收录该地点的参考路线");
+                    awaitText(activity, "暂无参考方案");
                     assertFalse(hasText(activity, "比较与保存路线"));
                 });
                 withProfile(session, "demo_b", activity -> {

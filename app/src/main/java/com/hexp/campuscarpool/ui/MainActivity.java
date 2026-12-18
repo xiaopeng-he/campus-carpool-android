@@ -74,9 +74,9 @@ public final class MainActivity extends BaseActivity {
     private boolean favoritesOnly;
     private String keyword = "";
     private String category;
-    private String routePlaceId;
-    private String routePlaceName;
-    private String routeAddress;
+    private RoutePlanning.Endpoint routeOrigin = RoutePlanning.resolve(Catalog.CAMPUS_ID, null, null);
+    private RoutePlanning.Endpoint routeDestination = RoutePlanning.resolve(null, null, null);
+    private boolean routeQueried;
     private long noteId;
     private PlaceNotesPage notePage;
     private boolean placeCatalogOpen;
@@ -112,9 +112,9 @@ public final class MainActivity extends BaseActivity {
             keyword = previous.getString("keyword", "");
             category = previous.getString("category");
             favoritesOnly = previous.getBoolean("favoritesOnly");
-            routePlaceId = previous.getString("routePlaceId");
-            routePlaceName = previous.getString("routePlaceName");
-            routeAddress = previous.getString("routeAddress");
+            routeOrigin = readRouteEndpoint(previous, "routeOrigin", Catalog.CAMPUS_ID);
+            routeDestination = readRouteEndpoint(previous, "routeDestination", null);
+            routeQueried = previous.getBoolean("routeQueried");
             noteId = previous.getLong("noteId");
             placeCatalogOpen = previous.getBoolean("placeCatalogOpen");
         } else {
@@ -199,9 +199,11 @@ public final class MainActivity extends BaseActivity {
     private void applyNavigation(Intent intent) {
         String target = intent.getStringExtra(PhaseTwoNavigation.TARGET);
         if (PhaseTwoNavigation.ROUTES.equals(target)) {
-            routePlaceId = intent.getStringExtra(PhaseTwoNavigation.PLACE_ID);
-            routePlaceName = intent.getStringExtra(PhaseTwoNavigation.PLACE_NAME);
-            routeAddress = intent.getStringExtra(PhaseTwoNavigation.ADDRESS);
+            routeOrigin = RoutePlanning.resolve(Catalog.CAMPUS_ID, null, null);
+            routeDestination = RoutePlanning.resolve(intent.getStringExtra(PhaseTwoNavigation.PLACE_ID),
+                    intent.getStringExtra(PhaseTwoNavigation.PLACE_NAME),
+                    intent.getStringExtra(PhaseTwoNavigation.ADDRESS));
+            routeQueried = routeDestination.selected();
             tab = ROUTES;
         } else if (PhaseTwoNavigation.RIDES.equals(target)) {
             RideRouteLink link = RideRouteLink.fromSelection(intent.getStringExtra(PhaseTwoNavigation.ORIGIN_ID),
@@ -260,9 +262,9 @@ public final class MainActivity extends BaseActivity {
         state.putString("keyword", keyword);
         state.putString("category", category);
         state.putBoolean("favoritesOnly", favoritesOnly);
-        state.putString("routePlaceId", routePlaceId);
-        state.putString("routePlaceName", routePlaceName);
-        state.putString("routeAddress", routeAddress);
+        writeRouteEndpoint(state, "routeOrigin", routeOrigin);
+        writeRouteEndpoint(state, "routeDestination", routeDestination);
+        state.putBoolean("routeQueried", routeQueried);
         state.putLong("noteId", noteId);
         state.putBoolean("placeCatalogOpen", placeCatalogOpen);
         if (notePage != null) notePage.saveState(state);
@@ -590,18 +592,58 @@ public final class MainActivity extends BaseActivity {
 
     private void routes() {
         Ui.heading(content, "路线规划");
-        Ui.caption(content, "出发地  " + Catalog.ORIGIN);
-        RoutePlanning.Destination selected = RoutePlanning.resolve(routePlaceId, routePlaceName, routeAddress);
-        Ui.block(content, Ui.button(this, selected.name().isEmpty() ? "选择目的地" : selected.name(),
-                false, view -> chooseRoutePlace()));
-        if (!selected.address().isEmpty()) Ui.caption(content, selected.address());
-        if (selected.placeId() == null) {
-            if (!selected.name().isEmpty() || !selected.address().isEmpty()) {
-                Ui.empty(content, "暂未收录该地点的参考路线", "也可以选择已收录的目的地查看参考方案。");
-            }
+        int swapSize = Ui.dp(this, 48);
+        int gap = Ui.dp(this, 8);
+        LinearLayout labels = Ui.row(this);
+        Ui.weight(labels, Ui.text(this, "出发地", 14, Ui.MUTED, false));
+        labels.addView(new View(this), new LinearLayout.LayoutParams(swapSize + 2 * gap, 0));
+        Ui.weight(labels, Ui.text(this, "目的地", 14, Ui.MUTED, false));
+        Ui.block(content, labels);
+
+        LinearLayout endpoints = Ui.row(this);
+        Ui.weight(endpoints, routeEndpointButton("出发地", routeOrigin, true));
+        Button swap = Ui.button(this, "⇄", false, view -> {
+            RoutePlanning.Endpoint previousOrigin = routeOrigin;
+            routeOrigin = routeDestination;
+            routeDestination = previousOrigin;
+            routeQueried = false;
+            render(false);
+        });
+        swap.setContentDescription("交换出发地和目的地");
+        swap.setTextSize(22);
+        Ui.pad(swap, 0, 0);
+        boolean canSwap = routeOrigin.selected() && routeDestination.selected();
+        swap.setEnabled(canSwap);
+        swap.setAlpha(canSwap ? 1f : 0.45f);
+        LinearLayout.LayoutParams swapLayout = new LinearLayout.LayoutParams(swapSize, -2);
+        swapLayout.setMargins(gap, 0, gap, 0);
+        endpoints.addView(swap, swapLayout);
+        Ui.weight(endpoints, routeEndpointButton("目的地", routeDestination, false));
+        Ui.add(content, endpoints, 4);
+        if (!routeDestination.address().isEmpty()) Ui.caption(content, routeDestination.address());
+        Ui.block(content, Ui.button(this, "查询路线", true, view -> {
+            routeQueried = true;
+            render(false);
+        }));
+        popularRouteDestinations();
+
+        if (!routeQueried) return;
+        if (!routeOrigin.selected() || !routeDestination.selected()) {
+            Ui.empty(content, "请选择出发地和目的地", "选好后再次点击「查询路线」。");
             return;
         }
-        for (Catalog.Route route : Catalog.getRoutes(selected.placeId())) {
+        String originId = routeOrigin.placeId();
+        String destinationId = routeDestination.placeId();
+        if (originId != null && originId.equals(destinationId)) {
+            Ui.empty(content, "出发地和目的地相同，请重选", "选择两个不同的地点后再查询。");
+            return;
+        }
+        List<Catalog.Route> options = Catalog.getRoutes(originId, destinationId);
+        if (options.isEmpty()) {
+            Ui.empty(content, "暂无参考方案", "可查询丰台校区与热门目的地之间的往返路线。");
+            return;
+        }
+        for (Catalog.Route route : options) {
             LinearLayout card = Cards.listCard(this, route.name(), route.minutes() + " 分钟", false);
             for (Catalog.Segment segment : route.segments()) {
                 Ui.caption(card, segment.mode() + " · " + segment.minutes() + " 分钟 · " + segment.description());
@@ -614,18 +656,55 @@ public final class MainActivity extends BaseActivity {
             Ui.block(content, card);
         }
         Ui.block(content, Ui.button(this, "比较与保存路线", false,
-                view -> openPlace(DetailActivity.ROUTES, selected.placeId())));
+                view -> startActivity(DetailActivity.routeComparison(this, originId, destinationId))));
     }
 
-    private void chooseRoutePlace() {
-        List<Catalog.Place> places = Catalog.places();
+    private Button routeEndpointButton(String label, RoutePlanning.Endpoint endpoint, boolean isOrigin) {
+        Button picker = Ui.button(this, endpoint.name().isEmpty() ? "选择" + label : endpoint.name(),
+                false, view -> chooseRoutePlace(label, isOrigin));
+        picker.setContentDescription(label + "，" + picker.getText());
+        return picker;
+    }
+
+    private void chooseRoutePlace(String label, boolean isOrigin) {
+        List<Catalog.Place> places = Catalog.ridePlaces();
         String[] labels = places.stream().map(Catalog.Place::name).toArray(String[]::new);
-        new AlertDialog.Builder(this).setTitle("选择目的地").setItems(labels, (dialog, index) -> {
-            routePlaceId = places.get(index).id();
-            routePlaceName = null;
-            routeAddress = null;
-            render(true);
+        new AlertDialog.Builder(this).setTitle("选择" + label).setItems(labels, (dialog, index) -> {
+            setRouteEndpoint(places.get(index), isOrigin);
         }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void popularRouteDestinations() {
+        Ui.heading(content, "热门目的地");
+        List<Catalog.Place> places = Catalog.places();
+        for (int index = 0; index < places.size(); index += 2) {
+            LinearLayout row = Ui.row(this);
+            for (Catalog.Place place : places.subList(index, Math.min(index + 2, places.size()))) {
+                Button button = Ui.button(this, place.name(), false, view -> setRouteEndpoint(place, false));
+                button.setContentDescription("填入目的地 " + place.name());
+                Ui.weight(row, button);
+            }
+            Ui.add(content, row, 4);
+        }
+    }
+
+    private void setRouteEndpoint(Catalog.Place place, boolean isOrigin) {
+        RoutePlanning.Endpoint endpoint = RoutePlanning.resolve(place.id(), null, null);
+        if (isOrigin) routeOrigin = endpoint;
+        else routeDestination = endpoint;
+        routeQueried = false;
+        render(false);
+    }
+
+    private static RoutePlanning.Endpoint readRouteEndpoint(Bundle state, String key, String defaultId) {
+        return RoutePlanning.resolve(state.getString(key + "Id", defaultId),
+                state.getString(key + "Name"), state.getString(key + "Address"));
+    }
+
+    private static void writeRouteEndpoint(Bundle state, String key, RoutePlanning.Endpoint endpoint) {
+        state.putString(key + "Id", endpoint.placeId());
+        state.putString(key + "Name", endpoint.name());
+        state.putString(key + "Address", endpoint.address());
     }
 
     private void notes(int ticket) {
@@ -1046,8 +1125,10 @@ public final class MainActivity extends BaseActivity {
         result.removeAllViews();
         if (plans.isEmpty()) Ui.empty(result, "还没有计划", "在路线对比页选一条路线并保存。");
         for (Plan plan : plans) {
-            LinearLayout card = Cards.listCard(this, Catalog.place(plan.placeId()).name(),
+            Catalog.Route route = Catalog.route(plan.routeId());
+            LinearLayout card = Cards.listCard(this, Catalog.ridePlace(plan.placeId()).name(),
                     plan.rideId() == 0 ? "已保存" : "已发布", true);
+            Ui.caption(card, "出发地  " + Catalog.ridePlace(route.originId()).name());
             Ui.caption(card, plan.routeName() + " · " + plan.partySize() + " 人 · " + Fare.yuan(plan.quoteCents()) + "/人");
             Ui.caption(card, TripTime.display(plan.departureAt()));
             Ui.clickable(card, view -> openDetail(DetailActivity.PLAN, plan.id()));
