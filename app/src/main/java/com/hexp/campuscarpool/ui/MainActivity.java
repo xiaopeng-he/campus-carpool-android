@@ -389,7 +389,7 @@ public final class MainActivity extends BaseActivity {
                 if (rides) {
                     filtersOpen = !filtersOpen;
                     render(true);
-                } else chooseRoutePlace();
+                } else chooseRoutePlace("目的地", false);
             });
             Ui.weight(header, find);
         } else {
