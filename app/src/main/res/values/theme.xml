@@ -2,12 +2,12 @@
 <resources>
     <style name="Theme.Campus" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">#F5F6F1</item>
+        <item name="android:windowBackground">#EFF3F9</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#F5F6F1</item>
-        <item name="android:navigationBarColor">#FCFDF8</item>
-        <item name="android:colorAccent">#14634E</item>
+        <item name="android:statusBarColor">#EFF3F9</item>
+        <item name="android:navigationBarColor">#E5EBF5</item>
+        <item name="android:colorAccent">#0B57D0</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>

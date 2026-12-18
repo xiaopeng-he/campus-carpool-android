@@ -2,9 +2,6 @@ package com.hexp.campuscarpool.ui;
 
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.content.res.ColorStateList;
-import android.graphics.drawable.Drawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -34,6 +31,8 @@ import com.hexp.campuscarpool.domain.RideRouteLink;
 import com.hexp.campuscarpool.domain.RideSearch.Criteria;
 import com.hexp.campuscarpool.domain.RideSearch.Match;
 import com.hexp.campuscarpool.domain.RoutePlanning;
+import com.hexp.campuscarpool.domain.TripRecords.Application;
+import com.hexp.campuscarpool.domain.TripRecords.ApplicationUpdate;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
@@ -59,7 +58,9 @@ public final class MainActivity extends BaseActivity {
     private static final int MY_PUBLISHED = 1;
     private final Button[] navigation = new Button[4];
     private LinearLayout content;
-    private Button accountButton;
+    private FrameLayout actions;
+    private EditText noteSearch;
+    private boolean focusRecord;
     private ScrollView scroll;
     private int tab = RIDES;
     private int revision;
@@ -81,6 +82,8 @@ public final class MainActivity extends BaseActivity {
     private PlaceNotesPage notePage;
     private boolean placeCatalogOpen;
     private boolean resumed;
+    private int updateTicket;
+    private List<ApplicationUpdate> sharedUpdates = Collections.emptyList();
     private boolean pendingPromptShown;
     private final Handler pendingHandler = new Handler(Looper.getMainLooper());
     private final Runnable pendingPoll = this::refreshSharedPending;
@@ -122,9 +125,10 @@ public final class MainActivity extends BaseActivity {
         }
         setContentView(R.layout.activity_main);
         Ui.applyInsets(findViewById(R.id.main_root));
-        content = findViewById(R.id.main_content);
+        content = findViewById(R.id.inbox_rows);
         scroll = findViewById(R.id.main_scroll);
-        setupHeader();
+        actions = findViewById(R.id.inbox_actions);
+        Ui.lift(actions, 4);
         setupNav();
         notePage = new PlaceNotesPage(this, previous);
     }
@@ -136,8 +140,14 @@ public final class MainActivity extends BaseActivity {
         render(false);
         if (sharedDemo()) {
             refreshSharedPending();
-        } else if (!pendingPromptShown) {
-            query(CarpoolService::pendingApplicationsForMyRides, this::showPendingApplications, error -> {});
+        } else {
+            int ticket = ++updateTicket;
+            query(CarpoolService::applicationUpdates, updates -> {
+                if (resumed && ticket == updateTicket) showUpdates(updates);
+            }, error -> {});
+            if (!pendingPromptShown) {
+                query(CarpoolService::pendingApplicationsForMyRides, this::showPendingApplications, error -> {});
+            }
         }
     }
 
@@ -150,15 +160,91 @@ public final class MainActivity extends BaseActivity {
     private void refreshSharedPending() {
         if (!resumed || pendingQueryRunning) return;
         pendingQueryRunning = true;
-        query(CarpoolService::pendingApplicationsForMyRides, pending -> {
-            showPendingApplications(pending);
+        query(service -> new SharedRideUpdates(service.pendingApplicationsForMyRides(),
+                service.applicationUpdates()), updates -> {
+            if (resumed) {
+                showPendingApplications(updates.pending());
+                if (!updates.updates().equals(sharedUpdates)) {
+                    sharedUpdates = updates.updates();
+                    showUpdates(sharedUpdates);
+                }
+            }
             finishPendingPoll();
         }, error -> finishPendingPoll());
     }
 
+    private record SharedRideUpdates(Map<Long, Integer> pending, List<ApplicationUpdate> updates) {}
+
     private void finishPendingPoll() {
         pendingQueryRunning = false;
         if (resumed) pendingHandler.postDelayed(pendingPoll, 3000);
+    }
+
+    private void showUpdates(List<ApplicationUpdate> updates) {
+        LinearLayout banner = findViewById(R.id.ride_updates);
+        banner.removeAllViews();
+        banner.setVisibility(View.GONE);
+        var seen = getSharedPreferences("ride_updates_" + session.active(), MODE_PRIVATE);
+        List<ApplicationUpdate> unread = new ArrayList<>();
+        for (ApplicationUpdate update : updates) {
+            if (!seen.getBoolean(updateKey(update), false)) unread.add(update);
+        }
+        if (unread.isEmpty()) return;
+        ApplicationUpdate first = unread.get(0);
+        boolean single = unread.size() == 1;
+        String title = single ? updateTitle(first) : unread.size() + " 条拼车动态";
+        String hint = single ? Catalog.ridePlace(first.placeId()).name() + " · 查看详情" : "查看全部";
+        Button open = Inbox.action(this, title + "\n" + hint, R.drawable.ic_inbox_ticket, v -> {
+            if (single) {
+                readUpdate(first, unread);
+                return;
+            }
+            String[] rows = new String[unread.size()];
+            for (int i = 0; i < rows.length; i++) {
+                ApplicationUpdate item = unread.get(i);
+                rows[i] = updateTitle(item) + "\n" + Catalog.ridePlace(item.placeId()).name()
+                        + " · " + TripTime.display(item.departureAt());
+            }
+            new AlertDialog.Builder(this).setTitle("拼车动态")
+                    .setItems(rows, (dialog, which) -> readUpdate(unread.get(which), unread))
+                    .setNegativeButton("返回", null).show();
+        });
+        open.setTextSize(14);
+        open.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        open.setMaxLines(2);
+        open.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        open.setTextColor(Ui.ON_CONTAINER);
+        banner.setBackground(Ui.shape(this, Ui.TINT, 18, 0));
+        Ui.weight(banner, open);
+        Ui.fit(banner, Inbox.action(this, single ? "知道了" : "全部已读", 0, v -> {
+            var editor = seen.edit();
+            for (ApplicationUpdate update : unread) editor.putBoolean(updateKey(update), true);
+            editor.apply();
+            banner.setVisibility(View.GONE);
+        }));
+        banner.setVisibility(View.VISIBLE);
+    }
+
+    private static String updateTitle(ApplicationUpdate update) {
+        if (update.cancelled()) return "行程已取消";
+        return switch (update.application().status()) {
+            case CONFIRMED -> "申请已确认";
+            case NOT_SELECTED -> "名额已满，未入选";
+            case WITHDRAWN -> "有同学撤回了申请";
+            case PENDING -> "申请待确认";
+        };
+    }
+
+    private static String updateKey(ApplicationUpdate update) {
+        Application app = update.application();
+        return app.id() + ":" + app.createdAt() + ":" + (update.cancelled() ? "CANCELLED" : app.status().name());
+    }
+
+    private void readUpdate(ApplicationUpdate update, List<ApplicationUpdate> unread) {
+        getSharedPreferences("ride_updates_" + session.active(), MODE_PRIVATE)
+                .edit().putBoolean(updateKey(update), true).apply();
+        showUpdates(unread);
+        openDetail(DetailActivity.RIDE, update.application().rideId());
     }
 
     private void showPendingApplications(Map<Long, Integer> pendingByRide) {
@@ -181,8 +267,7 @@ public final class MainActivity extends BaseActivity {
                     if (pendingByRide.size() == 1) {
                         openDetail(DetailActivity.RIDE, pendingByRide.keySet().iterator().next());
                     } else {
-                        history = MY_PUBLISHED;
-                        select(MINE);
+                        openRecord(MY_PUBLISHED);
                     }
                 }).create();
         pendingDialog.setOnDismissListener(dialog -> pendingDialog = null);
@@ -241,7 +326,6 @@ public final class MainActivity extends BaseActivity {
             seats = 1;
             filtersOpen = false;
             scroll.scrollTo(0, 0);
-            Toast.makeText(this, "拼车已发布", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -272,15 +356,145 @@ public final class MainActivity extends BaseActivity {
 
     private void setupHeader() {
         LinearLayout header = findViewById(R.id.main_header);
-        TextView brand = Ui.text(this, "校园拼车", 23, Ui.INK, true);
-        brand.setAccessibilityHeading(true);
-        Ui.weight(header, brand);
-        String label = session.displayNameFor(session.active());
-        Button account = Ui.button(this, label, false, view -> showAccountSwitch());
+        header.removeAllViews();
+        noteSearch = null;
+        int touch = Ui.dp(this, 48);
+        android.widget.ImageButton menu = new android.widget.ImageButton(this);
+        menu.setContentDescription("打开导航菜单");
+        menu.setImageResource(R.drawable.ic_inbox_menu);
+        menu.setBackground(Ui.surface(this, 0, 24, 0));
+        menu.setOnClickListener(v -> showMenu());
+        header.addView(menu, new LinearLayout.LayoutParams(touch, touch));
+        if (tab == PLACES && noteId == 0 && !placeCatalogOpen) {
+            noteSearch = Ui.searchField(this, R.id.note_search, "搜索地点笔记", 80);
+            Ui.weight(header, noteSearch);
+        } else if (tab == RIDES || tab == ROUTES) {
+            boolean rides = tab == RIDES;
+            LinearLayout find = Ui.row(this);
+            find.setMinimumHeight(Ui.dp(this, 56));
+            find.setBackground(Ui.surface(this, Ui.WHITE, 50, 0));
+            Ui.pad(find, 16, 4);
+            String label = rides ? "查找同行" : "选择目的地";
+            Ui.weight(find, Ui.text(this, label, 15, Ui.MUTED, false));
+            TextView tool = Ui.text(this, rides ? (filtersOpen ? "收起筛选" : "筛选") : "",
+                    13, Ui.ON_CONTAINER, true);
+            if (!filtersOpen || !rides) {
+                tool.setCompoundDrawablesRelative(Inbox.glyph(this, rides ? R.drawable.ic_md_tune
+                        : R.drawable.ic_md_search, Ui.MUTED, 20), null, null, null);
+                tool.setCompoundDrawablePadding(Ui.dp(this, 6));
+            }
+            Ui.fit(find, tool);
+            find.setFocusable(true);
+            find.setOnClickListener(v -> {
+                if (rides) {
+                    filtersOpen = !filtersOpen;
+                    render(true);
+                } else chooseRoutePlace();
+            });
+            Ui.weight(header, find);
+        } else {
+            TextView title = Ui.text(this, tab == MINE ? "我的" : placeCatalogOpen ? "地点收藏" : "笔记详情",
+                    22, Ui.INK, false);
+            title.setGravity(Gravity.CENTER);
+            title.setAccessibilityHeading(true);
+            title.setMinHeight(Ui.dp(this, 56));
+            Ui.weight(header, title);
+        }
+        FrameLayout account = new FrameLayout(this);
         account.setId(R.id.account_action);
+        String user = session.active();
+        String label = session.displayNameFor(user);
+        android.graphics.Bitmap avatar = android.graphics.BitmapFactory.decodeFile(avatarFile(user).getPath());
+        View badge;
+        if (avatar == null) badge = Inbox.avatar(this, user, label);
+        else {
+            ImageView picture = new ImageView(this);
+            picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            picture.setImageBitmap(avatar);
+            picture.setBackground(Ui.shape(this, Ui.BAR, 24, 0));
+            picture.setClipToOutline(true);
+            badge = picture;
+        }
+        int size = Ui.dp(this, 34);
+        account.addView(badge, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        // Expose the full nickname even when the avatar shows only one initial.
         account.setContentDescription(getString(R.string.switch_account_description, label));
-        Ui.fit(header, account);
-        accountButton = account;
+        account.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setText(label);
+                info.setClassName(Button.class.getName());
+            }
+        });
+        Ui.clickable(account, v -> showAccountSwitch());
+        header.addView(account, new LinearLayout.LayoutParams(touch, touch));
+    }
+
+    private void showMenu() {
+        Ui.hideKeyboard(this);
+        String[] items = {"拼车", "路线规划", "地点笔记", "我的", "我的发布", "我的申请", "切换账号"};
+        int[] icons = {R.drawable.ic_rides, R.drawable.ic_routes, R.drawable.ic_places,
+                R.drawable.ic_account, R.drawable.ic_inbox_send, R.drawable.ic_inbox_ticket,
+                R.drawable.ic_inbox_logout};
+        android.app.Dialog drawer = new android.app.Dialog(this);
+        drawer.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout panel = Ui.column(this);
+        Ui.pad(panel, 12, 16);
+        TextView brand = Ui.text(this, "校园拼车", 22, Ui.INK, false);
+        Ui.leading(brand, R.drawable.ic_campus_car, 30);
+        Ui.pad(brand, 10, 12);
+        Ui.add(panel, brand, 0);
+        Ui.space(panel, 10);
+        for (int i = 0; i < items.length; i++) {
+            if (i == 4 || i == 6) {
+                View divider = new View(this);
+                divider.setBackgroundColor(Ui.OUTLINE);
+                Ui.space(panel, 8);
+                panel.addView(divider, new LinearLayout.LayoutParams(-1, Ui.dp(this, 1)));
+                Ui.space(panel, 8);
+            }
+            int index = i;
+            Button entry = Inbox.shortcut(this, items[i], icons[i],
+                    i == tab ? Ui.ON_CONTAINER : Ui.MUTED, v -> {
+                        drawer.dismiss();
+                        if (index < 4) select(index);
+                        else if (index == 6) showAccountSwitch();
+                        else openRecord(index - 3);
+                    });
+            entry.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            Ui.pad(entry, 16, 8);
+            entry.setCompoundDrawablePadding(Ui.dp(this, 18));
+            if (i == tab) {
+                entry.setSelected(true);
+                entry.setBackground(Ui.surface(this, Ui.SECONDARY_CONTAINER, 40, 0));
+            }
+            Ui.add(panel, entry, 0);
+        }
+        ScrollView list = new ScrollView(this);
+        list.addView(panel);
+        drawer.setContentView(list);
+        drawer.setCanceledOnTouchOutside(true);
+        android.view.Window window = drawer.getWindow();
+        window.setBackgroundDrawable(Ui.shape(this, Ui.PAPER, 22, 0));
+        window.setGravity(Gravity.START);
+        drawer.show();
+        int width = Math.min(Ui.dp(this, 340), getResources().getDisplayMetrics().widthPixels - Ui.dp(this, 52));
+        window.setLayout(width, android.view.WindowManager.LayoutParams.MATCH_PARENT);
+    }
+
+    private void openRecord(int index) {
+        history = index;
+        focusRecord = true;
+        select(MINE);
+    }
+
+    private void compose(String title, int icon, View.OnClickListener click) {
+        Button button = Inbox.compose(this, title, icon, click);
+        actions.addView(button);
+        actions.setBackground(Ui.shape(this, 0xffc2e7ff, 17, 0));
+        // The action owns a measured slot instead of obscuring a row in the scroll view.
+        actions.setVisibility(View.VISIBLE);
     }
 
     private void showAccountSwitch() {
@@ -299,21 +513,14 @@ public final class MainActivity extends BaseActivity {
 
     private void setupNav() {
         LinearLayout bar = findViewById(R.id.main_navigation);
-        bar.setBackgroundColor(Ui.SURFACE);
+        bar.setBackgroundColor(Ui.BAR);
         String[] names = {"拼车", "路线规划", "地点笔记", "我的"};
         int[] ids = {R.id.nav_rides, R.id.nav_routes, R.id.nav_places, R.id.nav_account};
         int[] icons = {R.drawable.ic_rides, R.drawable.ic_routes, R.drawable.ic_places, R.drawable.ic_account};
         for (int index = 0; index < names.length; index++) {
             int target = index;
-            Button button = Ui.button(this, names[index], false, view -> select(target));
+            Button button = Ui.navItem(this, names[index], icons[index], view -> select(target));
             button.setId(ids[index]);
-            button.setTextSize(13);
-            button.setMinHeight(Ui.dp(this, 55));
-            Drawable icon = getDrawable(icons[index]);
-            if (icon != null) {
-                button.setCompoundDrawablesWithIntrinsicBounds(null, icon.mutate(), null, null);
-                button.setCompoundDrawablePadding(Ui.dp(this, 3));
-            }
             Ui.weight(bar, button);
             navigation[index] = button;
         }
@@ -333,13 +540,12 @@ public final class MainActivity extends BaseActivity {
     private void render(boolean resetScroll) {
         int ticket = ++revision;
         for (int i = 0; i < navigation.length; i++) {
-            Button button = navigation[i];
-            boolean active = i == tab;
-            button.setSelected(active);
-            button.setBackgroundTintList(ColorStateList.valueOf(active ? Ui.SAGE : Ui.SURFACE));
-            button.setTextColor(active ? Ui.GREEN : Ui.MUTED);
-            button.setCompoundDrawableTintList(ColorStateList.valueOf(active ? Ui.GREEN : Ui.MUTED));
+            navigation[i].setSelected(i == tab);
         }
+        setupHeader();
+        actions.removeAllViews();
+        actions.setBackground(null);
+        actions.setVisibility(View.GONE);
         content.removeAllViews();
         managementButtons.clear();
         findViewById(R.id.main_root).setBackgroundColor(Ui.PAPER);
@@ -353,21 +559,17 @@ public final class MainActivity extends BaseActivity {
         if (resetScroll) scroll.scrollTo(0, 0);
     }
 
-    private void rides(int ticket) {
-        content.addView(rideBanner(), new LinearLayout.LayoutParams(-1, Ui.dp(this, 112)));
-        Ui.block(content, Ui.button(this, "发布拼车", true, view ->
-                startActivityForResult(new Intent(this, PublishRideActivity.class), PUBLISH_RIDE)));
+    private record RideFeed(List<Match> matches, Map<Long, Application> applications) {}
 
-        LinearLayout feedHeader = Ui.row(this);
-        TextView title = Ui.text(this, "同学行程", 20, Ui.INK, true);
-        title.setAccessibilityHeading(true);
-        Ui.weight(feedHeader, title);
-        if (sharedDemo()) Ui.fit(feedHeader, Ui.button(this, "刷新", false, view -> render(false)));
-        Ui.fit(feedHeader, Ui.button(this, filtersOpen ? "收起筛选" : "筛选", false, view -> {
-            filtersOpen = !filtersOpen;
-            render(false);
-        }));
-        Ui.block(content, feedHeader);
+    private void rides(int ticket) {
+        if (!filtersOpen) compose("发布拼车", R.drawable.ic_inbox_compose, view ->
+                startActivityForResult(new Intent(this, PublishRideActivity.class), PUBLISH_RIDE));
+        if (!filtersOpen || sharedDemo()) {
+            LinearLayout feedHeader = Ui.row(this);
+            Ui.weight(feedHeader, Inbox.label(this, "同学行程"));
+            if (sharedDemo()) Ui.fit(feedHeader, Inbox.action(this, "刷新", 0, view -> render(false)));
+            Ui.add(content, feedHeader, 4);
+        }
 
         List<String> activeFilters = new ArrayList<>();
         if (origin != null) activeFilters.add("从" + Catalog.ridePlace(origin).name() + "出发");
@@ -375,9 +577,31 @@ public final class MainActivity extends BaseActivity {
         if (date != null) activeFilters.add(Ui.dateLabel(date));
         if (earliest != null) activeFilters.add(earliest + "–" + latest);
         if (seats > 1) activeFilters.add("至少 " + seats + " 个空位");
-        if (filtersOpen) Ui.add(content, rideFilters(), 6);
+        if (filtersOpen) {
+            Ui.add(content, rideFilters(), 6);
+            compose("查看行程", R.drawable.ic_md_search, v -> {
+                filtersOpen = false;
+                render(true);
+            });
+        }
         else if (!activeFilters.isEmpty()) Ui.caption(content, "筛选条件  " + String.join(" · ", activeFilters));
 
+        if (activeFilters.isEmpty() && !filtersOpen) {
+            LinearLayout shortcuts = Inbox.group(content, 4);
+            if (getResources().getConfiguration().screenHeightDp < 610) {
+                shortcuts.setOrientation(LinearLayout.HORIZONTAL);
+                Ui.weight(shortcuts, Inbox.shortcut(this, "我的发布", R.drawable.ic_inbox_send,
+                        Inbox.TEAL, v -> openRecord(MY_PUBLISHED)));
+                Ui.weight(shortcuts, Inbox.shortcut(this, "我的申请", R.drawable.ic_inbox_ticket,
+                        Inbox.AMBER, v -> openRecord(2)));
+            } else {
+                Inbox.item(shortcuts, R.drawable.ic_inbox_send, Inbox.TEAL, "我的发布", "管理行程和收到的申请",
+                        null, v -> openRecord(MY_PUBLISHED));
+                Inbox.line(shortcuts);
+                Inbox.item(shortcuts, R.drawable.ic_inbox_ticket, Inbox.AMBER, "我的申请", "查看同行确认状态",
+                        null, v -> openRecord(2));
+            }
+        }
         LinearLayout result = Ui.column(this);
         result.setId(R.id.ride_list);
         Ui.add(content, result, 4);
@@ -385,30 +609,37 @@ public final class MainActivity extends BaseActivity {
         Criteria criteria = new Criteria(origin, destination, date, earliest, latest, seats);
         query(service -> {
             if (activeFilters.isEmpty()) service.ensurePracticeRide();
-            return service.searchMatchingRides(criteria);
-        }, matches -> {
+            List<Match> matches = service.searchMatchingRides(criteria);
+            Map<Long, Application> applications = new java.util.HashMap<>();
+            for (AppliedRide applied : service.listMyApplications()) {
+                applications.put(applied.ride().id(), applied.application());
+            }
+            return new RideFeed(matches, applications);
+        }, feed -> {
             if (ticket != revision) return;
             result.removeAllViews();
-            showRideFeed(result, matches, !activeFilters.isEmpty());
+            showRideFeed(result, feed, !activeFilters.isEmpty());
         }, error -> showError(result, ticket, error));
     }
 
-    private void showRideFeed(LinearLayout result, List<Match> matches, boolean filtered) {
+    private void showRideFeed(LinearLayout result, RideFeed feed, boolean filtered) {
         List<Ride> mine = new ArrayList<>();
         boolean hasPeers = false;
+        LinearLayout inbox = null;
         String account = session.active();
         long now = System.currentTimeMillis();
-        for (Match match : matches) {
+        for (Match match : feed.matches()) {
             Ride ride = match.ride();
             if (ride.ownerId().equals(account)) {
                 mine.add(ride);
             } else {
                 hasPeers = true;
-                LinearLayout card = Cards.match(this, match, ride.label(now));
-                View.OnClickListener details = view -> openDetail(DetailActivity.RIDE, ride.id());
-                Ui.clickable(card, details);
-                Ui.add(card, Ui.button(this, "查看与申请", false, details), 10);
-                Ui.block(result, card);
+                if (inbox == null) inbox = Inbox.group(result, 4);
+                else Inbox.line(inbox);
+                Application application = feed.applications().get(ride.id());
+                String state = application == null ? ride.label(now) : ride.applicationLabel(application);
+                Inbox.trip(inbox, match, state, application == null, session,
+                        view -> openDetail(DetailActivity.RIDE, ride.id()));
             }
         }
 
@@ -433,38 +664,14 @@ public final class MainActivity extends BaseActivity {
         }
     }
 
-    private FrameLayout rideBanner() {
-        FrameLayout banner = new FrameLayout(this);
-        banner.setBackground(Ui.shape(this, Ui.FOREST, 20, 0));
-        banner.setClipToOutline(true);
-
-        ImageView image = new ImageView(this);
-        image.setImageResource(R.drawable.campus_ride_banner);
-        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        banner.addView(image, new FrameLayout.LayoutParams(-1, -1));
-
-        View shade = new View(this);
-        shade.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xe0103129, 0x60103129, 0x00103129}));
-        banner.addView(shade, new FrameLayout.LayoutParams(-1, -1));
-
-        TextView heading = Ui.text(this, "找同行", 27, Ui.WHITE, true);
-        heading.setAccessibilityHeading(true);
-        FrameLayout.LayoutParams title = new FrameLayout.LayoutParams(-2, -2, Gravity.START | Gravity.BOTTOM);
-        title.setMargins(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 18), Ui.dp(this, 16));
-        banner.addView(heading, title);
-        return banner;
-    }
-
     private LinearLayout rideFilters() {
         LinearLayout filters = Ui.card(this, Ui.SURFACE);
         LinearLayout header = Ui.row(this);
-        TextView title = Ui.text(this, "筛选拼车", 19, Ui.INK, true);
+        TextView title = Ui.text(this, "筛选拼车", Ui.SECTION, Ui.INK, true);
         title.setAccessibilityHeading(true);
         Ui.weight(header, title);
         if (origin != null || destination != null || date != null || seats > 1) {
-            Button reset = Ui.button(this, "清除筛选", false, view -> {
+            Button reset = Inbox.action(this, "清除筛选", 0, view -> {
                 origin = null;
                 destination = null;
                 date = null;
@@ -479,7 +686,8 @@ public final class MainActivity extends BaseActivity {
         Ui.add(filters, header, 0);
 
         Ui.add(filters, tripPlaceFilter(true), 8);
-        Ui.add(filters, tripPlaceFilter(false), 4);
+        Forms.rule(filters);
+        Ui.add(filters, tripPlaceFilter(false), 0);
 
         TextView dateLabel = Ui.text(this, "出发日期", 14, Ui.INK, true);
         Ui.add(filters, dateLabel, 12);
@@ -501,12 +709,15 @@ public final class MainActivity extends BaseActivity {
             if (date == null) Ui.pickDate(this, tomorrow, this::chooseSearchTime);
             else chooseSearchTime(date);
         });
+        Forms.selector(time, R.drawable.ic_md_clock, false);
         time.setId(R.id.time_filter);
         time.setContentDescription("出发时段 " + timeLabel);
         Ui.add(filters, time, 8);
 
         Button seatsButton = Ui.button(this, seats == 1 ? "仅看有空位" : "至少 " + seats + " 个空位",
                 false, view -> chooseSeats());
+        Forms.rule(filters);
+        Forms.selector(seatsButton, R.drawable.ic_form_people, false);
         seatsButton.setId(R.id.seats_filter);
         Ui.add(filters, seatsButton, 6);
         return filters;
@@ -517,17 +728,20 @@ public final class MainActivity extends BaseActivity {
         String id = choosingOrigin ? origin : destination;
         String name = id == null ? "全部" + label : Catalog.ridePlace(id).name();
         Button button = Ui.button(this, name, false, view -> chooseTripPlace(choosingOrigin));
+        Forms.selector(button, choosingOrigin ? R.drawable.ic_md_origin : R.drawable.ic_md_pin, false);
         button.setId(choosingOrigin ? R.id.origin_filter : R.id.place_filter);
         button.setContentDescription(label + " " + name);
-        if (id != null) button.setBackgroundTintList(ColorStateList.valueOf(Ui.SAGE));
+        button.setSelected(id != null);
         return button;
     }
 
     private Button addDateOption(LinearLayout row, String label, boolean selected, View.OnClickListener click) {
         Button button = Ui.button(this, label, false, click);
         button.setTextSize(14);
+        button.setBackground(Ui.surface(this, selected ? Ui.SECONDARY_CONTAINER : Ui.PAPER, 12, 0));
+        button.setTextColor(selected ? Ui.ON_CONTAINER : Ui.INK);
         button.setSelected(selected);
-        if (selected) button.setBackgroundTintList(ColorStateList.valueOf(Ui.SAGE));
+        Ui.pad(button, 2, 8);
         LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
         if (row.getChildCount() != 0) layout.setMarginStart(Ui.dp(this, 6));
         row.addView(button, layout);
@@ -554,14 +768,12 @@ public final class MainActivity extends BaseActivity {
             labels[i + 1] = places.get(i).name();
             if (places.get(i).id().equals(current)) selected = i + 1;
         }
-        new AlertDialog.Builder(this).setTitle("选择" + label)
-                .setSingleChoiceItems(labels, selected, (dialog, index) -> {
+        Ui.choose(this, "选择" + label, labels, selected, index -> {
                     String chosen = index == 0 ? null : places.get(index - 1).id();
                     if (choosingOrigin) origin = chosen;
                     else destination = chosen;
-                    dialog.dismiss();
                     render(false);
-                }).setNegativeButton("取消", null).show();
+                });
     }
 
     private void chooseSearchTime(LocalDate selectedDate) {
@@ -582,16 +794,14 @@ public final class MainActivity extends BaseActivity {
 
     private void chooseSeats() {
         String[] labels = {"仅看有空位", "至少 2 个空位", "至少 3 个空位"};
-        new AlertDialog.Builder(this).setTitle("所需空位")
-                .setSingleChoiceItems(labels, seats - 1, (dialog, index) -> {
+        Ui.choose(this, "所需空位", labels, seats - 1, index -> {
                     seats = index + 1;
-                    dialog.dismiss();
                     render(false);
-                }).setNegativeButton("取消", null).show();
+                });
     }
 
     private void routes() {
-        Ui.heading(content, "路线规划");
+        Ui.add(content, Inbox.label(this, "路线规划"), 4);
         int swapSize = Ui.dp(this, 48);
         int gap = Ui.dp(this, 8);
         LinearLayout labels = Ui.row(this);
@@ -638,25 +848,50 @@ public final class MainActivity extends BaseActivity {
             Ui.empty(content, "出发地和目的地相同，请重选", "选择两个不同的地点后再查询。");
             return;
         }
-        List<Catalog.Route> options = Catalog.getRoutes(originId, destinationId);
-        if (options.isEmpty()) {
+        List<Catalog.Route> routes = Catalog.getRoutes(originId, destinationId);
+        if (routes.isEmpty()) {
             Ui.empty(content, "暂无参考方案", "可查询丰台校区与热门目的地之间的往返路线。");
             return;
         }
-        for (Catalog.Route route : options) {
-            LinearLayout card = Cards.listCard(this, route.name(), route.minutes() + " 分钟", false);
-            for (Catalog.Segment segment : route.segments()) {
-                Ui.caption(card, segment.mode() + " · " + segment.minutes() + " 分钟 · " + segment.description());
-            }
+        Ui.add(content, Inbox.label(this, "出行方案"), 12);
+        LinearLayout options = Inbox.group(content, 4);
+        for (Catalog.Route route : routes) {
+            if (options.getChildCount() > 0) Inbox.line(options);
             RideRouteLink link = route.carpoolLink();
-            if (link != null) {
-                Ui.block(card, Ui.button(this, "去拼车", true, view -> startActivity(
-                        PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId()))));
+            LinearLayout card = Ui.column(this);
+            Ui.pad(card, 0, 8);
+            LinearLayout title = Inbox.item(card, link == null ? R.drawable.ic_inbox_bus : R.drawable.ic_inbox_rail,
+                    link == null ? Inbox.TEAL : Ui.PRIMARY, route.name(), null, route.minutes() + " 分钟", null);
+            title.setMinimumHeight(Ui.dp(this, 40));
+            LinearLayout legs = Ui.column(this);
+            legs.setPaddingRelative(Ui.dp(this, 64), 0, Ui.dp(this, 16), Ui.dp(this, 8));
+            for (Catalog.Segment segment : route.segments()) {
+                String label = segment.mode() + " " + segment.minutes() + " 分钟";
+                TextView leg = Ui.text(this, label, 14, Ui.MUTED, false);
+                String combined = label + " · " + segment.description();
+                int width = Ui.dp(this, getResources().getConfiguration().screenWidthDp - 100);
+                boolean fits = leg.getPaint().measureText(combined) <= width;
+                if (fits) leg.setText(combined);
+                else leg.setTextColor(Ui.ON_CONTAINER);
+                Ui.add(legs, leg, 6);
+                if (!fits) Ui.caption(legs, segment.description());
             }
-            Ui.block(content, card);
+            if (link != null) {
+                Button carpool = Inbox.action(this, "去拼车", 0, view -> startActivity(
+                        PhaseTwoNavigation.rideSearch(this, link.originId(), link.placeId())));
+                carpool.setCompoundDrawablesRelative(null, null,
+                        Inbox.glyph(this, R.drawable.ic_md_arrow, Ui.PRIMARY, 18), null);
+                carpool.setCompoundDrawablePadding(Ui.dp(this, 8));
+                LinearLayout tools = Ui.row(this);
+                tools.setGravity(Gravity.END);
+                Ui.fit(tools, carpool);
+                Ui.add(legs, tools, 4);
+            }
+            Ui.add(card, legs, 0);
+            Ui.add(options, card, 0);
         }
-        Ui.block(content, Ui.button(this, "比较与保存路线", false,
-                view -> startActivity(DetailActivity.routeComparison(this, originId, destinationId))));
+        compose("比较与保存路线", R.drawable.ic_inbox_map,
+                view -> startActivity(DetailActivity.routeComparison(this, originId, destinationId)));
     }
 
     private Button routeEndpointButton(String label, RoutePlanning.Endpoint endpoint, boolean isOrigin) {
@@ -713,7 +948,9 @@ public final class MainActivity extends BaseActivity {
             places();
             return;
         }
-        notePage.show(content, noteId, () -> ticket == revision, () -> select(PLACES));
+        if (noteId == 0) compose("发布图文笔记", R.drawable.ic_inbox_compose,
+                view -> startActivity(new Intent(this, PlaceNoteEditorActivity.class)));
+        notePage.show(content, noteId, noteSearch, () -> ticket == revision, () -> select(PLACES));
     }
 
     private void openPlaceCatalog(boolean favorites) {
@@ -728,16 +965,7 @@ public final class MainActivity extends BaseActivity {
     }
 
     private void places() {
-        FrameLayout banner = Cards.photoPanel(this, R.drawable.campus_discovery_banner, 0xec142d22, 0x10142d22);
-        LinearLayout headline = Ui.column(this);
-        TextView heading = Ui.text(this, "地点笔记", 26, Ui.WHITE, true);
-        heading.setAccessibilityHeading(true);
-        Ui.add(headline, heading, 0);
-        Ui.add(headline, Ui.text(this, "从丰台校区出发", 14, 0xfff3f2e1, false), 2);
-        FrameLayout.LayoutParams headlineLayout = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        headlineLayout.setMargins(Ui.dp(this, 18), 0, Ui.dp(this, 18), Ui.dp(this, 13));
-        banner.addView(headline, headlineLayout);
-        content.addView(banner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 118)));
+        Ui.pageTitle(content, "地点收藏");
 
         LinearLayout tools = Ui.card(this, Ui.SURFACE);
         EditText search = Ui.field(tools, View.generateViewId(), "找附近的目的地", "搜地点、区域或地址",
@@ -789,7 +1017,6 @@ public final class MainActivity extends BaseActivity {
 
     private static void styleChoice(Button button, boolean selected) {
         button.setSelected(selected);
-        button.setBackgroundTintList(selected ? ColorStateList.valueOf(Ui.SAGE) : null);
     }
 
     private void updateFavoriteFilter(Button button, int count) {
@@ -843,6 +1070,7 @@ public final class MainActivity extends BaseActivity {
     }
 
     private enum ProfileTheme {
+        SKY("晴空蓝", Ui.TINT, Ui.ON_CONTAINER),
         FOREST("松林绿", 0xffdbeee1, 0xff194c3d),
         BLUE("夜航蓝", 0xffdfe8ff, 0xff223e73),
         AMBER("暖灯琥珀", 0xffffe6cb, 0xff704126);
@@ -863,36 +1091,27 @@ public final class MainActivity extends BaseActivity {
                                   Map<Long, Integer> pendingByRide) {}
 
     private void mine(int ticket) {
-        ProfileTheme theme = ProfileTheme.FOREST;
+        ProfileTheme theme = ProfileTheme.SKY;
         for (ProfileTheme option : ProfileTheme.values()) {
             if (option.name().equals(session.profileTheme())) theme = option;
         }
-        findViewById(R.id.main_root).setBackground(new CampusBackdrop(theme.pale, theme.ink, false));
-        FrameLayout banner = profileBanner(theme);
-        content.addView(banner, new LinearLayout.LayoutParams(-1, Ui.dp(this, 136)));
+        LinearLayout profile = Inbox.group(content, 6);
+        profile.setBackground(Ui.shape(this, theme == ProfileTheme.SKY ? Ui.WHITE : theme.pale, 26, 0));
+        Ui.pad(profile, 12, 14);
+        Ui.add(profile, profileBanner(theme), 0);
         if (managementNotice != null) {
             TextView notice = Ui.text(this, managementNotice, 14,
-                    managementNoticeError ? Ui.ERROR : Ui.GREEN, false);
+                    managementNoticeError ? Ui.ERROR : Ui.PRIMARY, false);
             notice.setId(R.id.management_notice);
             notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
             Ui.block(content, notice);
         }
-        LinearLayout shortcuts = Ui.row(this);
-        Button favorites = Ui.button(this, "收藏地点 · " + session.favoritePlaces().size(), false, view -> {
-            openPlaceCatalog(true);
-        });
-        Ui.weight(shortcuts, favorites);
-        View gap = new View(this);
-        shortcuts.addView(gap, new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
         ProfileTheme current = theme;
-        Ui.weight(shortcuts, Ui.button(this, "更换主题", false, view -> chooseProfileTheme(current)));
-        Ui.block(content, shortcuts);
         LinearLayout edit = Ui.row(this);
-        Ui.weight(edit, Ui.button(this, "更换头像", false, view -> chooseAvatar()));
-        View editGap = new View(this);
-        edit.addView(editGap, new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
-        Ui.weight(edit, Ui.button(this, "修改昵称", false, view -> editNickname()));
-        Ui.block(content, edit);
+        edit.setGravity(Gravity.CENTER);
+        Ui.fit(edit, Inbox.action(this, "更换头像", 0, view -> chooseAvatar()));
+        Ui.fit(edit, Inbox.action(this, "修改昵称", 0, view -> editNickname()));
+        Ui.add(profile, edit, 4);
 
         LinearLayout records = Ui.column(this);
         Ui.block(content, records);
@@ -905,18 +1124,23 @@ public final class MainActivity extends BaseActivity {
             if (ticket == revision) showProfileRecords(records, data, current);
         }, error -> showError(records, ticket, error));
 
-        Ui.block(content, Ui.button(this, "退出登录", false, view -> showAccountSwitch()));
+        Ui.add(content, Inbox.label(this, "偏好设置"), 12);
+        LinearLayout settings = Inbox.group(content, 4);
+        Inbox.item(settings, R.drawable.ic_inbox_bookmark, Inbox.AMBER, "收藏地点", null,
+                Integer.toString(session.favoritePlaces().size()), view -> openPlaceCatalog(true));
+        Inbox.item(settings, R.drawable.ic_inbox_palette, Inbox.VIOLET, "更换主题", null,
+                current.label, view -> chooseProfileTheme(current));
+        Inbox.item(settings, R.drawable.ic_inbox_logout, Ui.MUTED, "退出登录", null, null, view -> showAccountSwitch());
     }
 
     private FrameLayout profileBanner(ProfileTheme theme) {
         FrameLayout banner = new FrameLayout(this);
-        banner.setBackground(new CampusBackdrop(theme.pale, theme.ink, true));
-        banner.setClipToOutline(true);
+        Ui.pad(banner, 0, 6);
         LinearLayout identity = Ui.row(this);
-        TextView avatar = Ui.text(this, "demo_a".equals(session.active()) ? "A" : "B", 26, theme.ink, true);
+        TextView avatar = Ui.text(this, "demo_a".equals(session.active()) ? "A" : "B", 26, Ui.WHITE, false);
         avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.shape(this, theme.pale, 28, 0));
+        avatar.setBackground(Ui.shape(this, theme.ink, 28, 0));
         int avatarSize = Ui.dp(this, 54);
         ImageView portrait = new ImageView(this);
         portrait.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -935,14 +1159,15 @@ public final class MainActivity extends BaseActivity {
 
         LinearLayout info = Ui.column(this);
         Ui.pad(info, 12, 0);
-        TextView name = Ui.text(this, session.displayNameFor(session.active()), 25, Ui.WHITE, true);
+        TextView name = Ui.text(this, session.displayNameFor(session.active()), Ui.HERO, theme.ink, false);
         name.setAccessibilityHeading(true);
+        name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ui.add(info, name, 0);
-        Ui.add(info, Ui.text(this, "丰台校区", 14, 0xffedf0f1, false), 3);
+        Ui.add(info, Ui.text(this, "丰台校区", 14, Ui.MUTED, false), 3);
         Ui.weight(identity, info);
         FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL);
-        layout.setMarginStart(Ui.dp(this, 18));
-        layout.setMarginEnd(Ui.dp(this, 18));
+        layout.setMarginStart(Ui.dp(this, 4));
         banner.addView(identity, layout);
         return banner;
     }
@@ -962,8 +1187,6 @@ public final class MainActivity extends BaseActivity {
                 return;
             }
             session.setNickname(nickname);
-            accountButton.setText(nickname);
-            accountButton.setContentDescription(getString(R.string.switch_account_description, nickname));
             dialog.dismiss();
             render(false);
         });
@@ -1028,40 +1251,39 @@ public final class MainActivity extends BaseActivity {
 
     private void showProfileRecords(LinearLayout section, ProfileRecords data, ProfileTheme theme) {
         section.removeAllViews();
-        Ui.heading(section, "出行记录");
-        LinearLayout metrics = Ui.row(this);
+        Ui.add(section, Inbox.label(this, "出行记录"), 0);
+        LinearLayout metrics = Inbox.group(section, 4);
+        int[] icons = {R.drawable.ic_inbox_map, R.drawable.ic_inbox_send, R.drawable.ic_inbox_ticket,
+                R.drawable.ic_inbox_journal, R.drawable.ic_inbox_bookmark};
         String[] labels = {"我的路线", "我的发布", "我的申请", "我的笔记", "我的收藏"};
         int[] counts = {data.plans().size(), data.rides().size(), data.applications().size(),
                 data.notes().size(), data.favorites().size()};
         for (int i = 0; i < labels.length; i++) {
-            if (i == 3) {
-                Ui.add(section, metrics, 8);
-                metrics = Ui.row(this);
-            }
-            int selected = i;
-            boolean active = i == history;
-            LinearLayout tile = Ui.card(this, active ? theme.pale : Ui.SURFACE);
-            Ui.pad(tile, 6, 10);
-            TextView value = Ui.text(this, Integer.toString(counts[i]), 24, active ? theme.ink : Ui.INK, true);
-            value.setGravity(Gravity.CENTER);
-            Ui.add(tile, value, 0);
-            TextView label = Ui.text(this, labels[i], 13, Ui.MUTED, false);
-            label.setGravity(Gravity.CENTER);
-            Ui.add(tile, label, 2);
-            tile.setContentDescription(labels[i] + "，" + counts[i] + " 条");
-            tile.setSelected(active);
-            Ui.clickable(tile, view -> {
-                history = selected;
-                showProfileRecords(section, data, theme);
-            });
-            LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, -2, 1);
-            if (i != 0 && i != 3) layout.setMarginStart(Ui.dp(this, 8));
-            metrics.addView(tile, layout);
+            int index = i;
+            boolean active = history == i;
+            LinearLayout row = Inbox.item(metrics, icons[i], active ? theme.ink : Ui.MUTED,
+                    labels[i], null, Integer.toString(counts[i]), v -> {
+                        history = index;
+                        focusRecord = true;
+                        showProfileRecords(section, data, theme);
+                    });
+            row.setSelected(active);
+            row.setContentDescription(labels[i] + "，" + counts[i] + " 条");
+            if (active) row.setBackgroundColor(theme == ProfileTheme.SKY ? Ui.SECONDARY_CONTAINER : theme.pale);
         }
-        Ui.add(section, metrics, 8);
         LinearLayout result = Ui.column(this);
-        Ui.block(section, result);
-        Ui.heading(result, labels[history]);
+        Ui.add(section, result, 10);
+        Ui.add(result, Inbox.label(this, labels[history]), 0);
+        if (focusRecord) {
+            focusRecord = false;
+            result.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                      int oldL, int oldT, int oldR, int oldB) {
+                    v.removeOnLayoutChangeListener(this);
+                    if (tab == MINE) scroll.smoothScrollTo(0, section.getTop() + t);
+                }
+            });
+        }
         switch (history) {
             case 0 -> {
                 result.setId(R.id.plan_list);
@@ -1117,7 +1339,7 @@ public final class MainActivity extends BaseActivity {
         LinearLayout panel = Ui.card(this, Ui.SURFACE);
         Ui.heading(panel, title);
         Ui.caption(panel, description);
-        Ui.add(panel, Ui.button(this, action, true, click), 12);
+        Ui.fit(panel, Inbox.action(this, action, 0, click));
         Ui.block(result, panel);
     }
 
@@ -1145,11 +1367,12 @@ public final class MainActivity extends BaseActivity {
     private void addOwnedRide(LinearLayout result, Ride ride, int pending) {
         LinearLayout card = Cards.ride(this, ride, ride.label(System.currentTimeMillis()));
         if (pending > 0) {
-            Ui.add(card, Ui.text(this, pending + " 条申请待确认", 14, Ui.GREEN, true), 8);
+            Ui.add(card, Ui.text(this, pending + " 条申请待确认", 14, Ui.PRIMARY, true), 8);
         }
         Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
         if (ride.canCancel(System.currentTimeMillis())) {
             Button cancel = Ui.button(this, "取消拼车", false, null);
+            Ui.destructive(cancel);
             cancel.setId(R.id.cancel_ride_action);
             cancel.setContentDescription("取消前往" + Catalog.ridePlace(ride.placeId()).name() + "的拼车");
             cancel.setOnClickListener(view -> {
@@ -1175,6 +1398,7 @@ public final class MainActivity extends BaseActivity {
         Ui.clickable(card, view -> openDetail(DetailActivity.RIDE, ride.id()));
         if (!ride.cancelled() && applied.application().status() == Status.PENDING) {
             Button withdraw = Ui.button(this, "撤回申请", false, null);
+            Ui.destructive(withdraw);
             withdraw.setId(R.id.withdraw_application_action);
             withdraw.setContentDescription("撤回前往" + Catalog.ridePlace(ride.placeId()).name() + "的待确认申请");
             withdraw.setOnClickListener(view -> {

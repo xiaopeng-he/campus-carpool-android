@@ -45,5 +45,8 @@ public final class TripRecords {
 
     public record Application(long id, long rideId, String applicantId, long createdAt, Status status) {}
 
+    public record ApplicationUpdate(Application application, String placeId, long departureAt,
+                                    boolean cancelled) {}
+
     public record AppliedRide(Ride ride, Application application) {}
 }

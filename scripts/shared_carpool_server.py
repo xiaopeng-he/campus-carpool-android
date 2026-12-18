@@ -16,7 +16,10 @@ ACCOUNTS = {
     "Basic " + base64.b64encode(f"{name}:campus123".encode()).decode(): name
     for name in ("demo_a", "demo_b")
 }
-PLACES = {"fengtai", "liuliqiao", "west", "garden", "books", "mall", "museum"}
+PLACES = {
+    "fengtai", "liuliqiao", "west", "garden", "books", "mall", "museum",
+    "fangshan-tianjie", "summer-palace", "palace-museum",
+}
 DAY = 86_400_000
 BEIJING_OFFSET = 8 * 3_600_000
 RIDE_QUERY = """SELECT r.id, r.ownerId, r.originId, r.placeId, r.departureAt,
@@ -171,6 +174,14 @@ def dispatch(db, account, action, body):
     if action == "ride-applications":
         require_owner(get_ride(db, body["id"]), account)
         return rows(db, "SELECT * FROM applications WHERE rideId=? ORDER BY createdAt,id", (body["id"],))
+    if action == "updates":
+        return rows(db, """SELECT a.*,r.placeId,r.departureAt,r.cancelled FROM applications a
+            JOIN rides r ON r.id=a.rideId
+            WHERE r.latestDepartureAt>? AND (
+                (a.applicantId=? AND ((r.cancelled=0 AND a.status IN ('CONFIRMED','NOT_SELECTED'))
+                 OR (r.cancelled=1 AND a.status IN ('PENDING','CONFIRMED'))))
+                OR (r.ownerId=? AND r.cancelled=0 AND a.status='WITHDRAWN'))
+            ORDER BY r.cancelled DESC,r.departureAt,a.id DESC""", (now, account, account))
     if action == "pending":
         return dict(db.execute("""SELECT r.id, SUM(a.status='PENDING') FROM rides r
             JOIN applications a ON a.rideId=r.id

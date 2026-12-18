@@ -8,6 +8,7 @@ import com.hexp.campuscarpool.domain.RidePreferences;
 import com.hexp.campuscarpool.domain.RideSearch;
 import com.hexp.campuscarpool.domain.RuleViolation;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
+import com.hexp.campuscarpool.domain.TripRecords.ApplicationUpdate;
 import com.hexp.campuscarpool.domain.TripRecords.AppliedRide;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripRecords.Status;
@@ -78,6 +79,12 @@ public final class SharedCarpoolService extends CarpoolService {
             }
             return pending;
         });
+    }
+
+    @Override public List<ApplicationUpdate> applicationUpdates() {
+        return list("updates", new JSONObject(), item -> new ApplicationUpdate(
+                application(item), item.getString("placeId"), item.getLong("departureAt"),
+                item.getInt("cancelled") != 0));
     }
 
     @Override public Application getMyApplication(long rideId) {

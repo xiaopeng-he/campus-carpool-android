@@ -9,6 +9,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.RidePreferences;
 import com.hexp.campuscarpool.domain.TripRecords.Application;
+import com.hexp.campuscarpool.domain.TripRecords.ApplicationUpdate;
 import com.hexp.campuscarpool.domain.TripRecords.Plan;
 import com.hexp.campuscarpool.domain.TripRecords.Ride;
 import com.hexp.campuscarpool.domain.TripRecords.Status;
@@ -270,6 +271,26 @@ public final class CarpoolStore extends SQLiteOpenHelper {
     public List<Ride> ridesForOwner(String userId) {
         return rides(RIDE_QUERY + " WHERE r.owner_id = ? ORDER BY r.departure_at, r.id",
                 new String[]{userId});
+    }
+
+    /** Results for the passenger, withdrawals for the host. Pending requests have a separate prompt. */
+    public List<ApplicationUpdate> applicationUpdates(String account, long now) {
+        String sql = "SELECT a.*, r.place_id, r.departure_at, r.cancelled FROM applications a "
+                + "JOIN rides r ON r.id = a.ride_id WHERE r.latest_departure_at > ? AND ("
+                + "(a.applicant_id = ? AND ((r.cancelled = 0 AND a.status IN (?, ?)) "
+                + "OR (r.cancelled = 1 AND a.status IN (?, ?)))) "
+                + "OR (r.owner_id = ? AND r.cancelled = 0 AND a.status = ?)) "
+                + "ORDER BY r.cancelled DESC, r.departure_at, a.id DESC";
+        String[] args = {number(now), account, Status.CONFIRMED.name(), Status.NOT_SELECTED.name(),
+                Status.PENDING.name(), Status.CONFIRMED.name(), account, Status.WITHDRAWN.name()};
+        List<ApplicationUpdate> updates = new ArrayList<>();
+        try (Cursor rows = getReadableDatabase().rawQuery(sql, args)) {
+            while (rows.moveToNext()) {
+                updates.add(new ApplicationUpdate(readApplication(rows), string(rows, "place_id"),
+                        integer(rows, "departure_at"), integer(rows, "cancelled") != 0));
+            }
+        }
+        return updates;
     }
 
     public Map<Long, Integer> pendingApplicationsForOwner(String userId, long now) {

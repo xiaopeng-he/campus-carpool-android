@@ -209,7 +209,9 @@ def publish(device, meeting):
     device.tap(ident=res("publish_seats"), scroll=True)
     device.tap("3 座")
     device.tap("确认发布")
-    device.find(ident=res("nav_rides"))
+    device.expect("拼车详情", meeting_label(meeting), "剩余 1 人")
+    device.screenshot("02b-published-detail")
+    device.back_to_main()
 
 
 def search(device, with_time=True):
@@ -256,9 +258,16 @@ def check_carpool(device):
     device.screenshot("04-owner-confirmation")
     device.back_to_main()
     device.switch_account("A", "B")
+    alert = device.find(contains="申请已确认")
+    device.screenshot("04b-result-alert")
+    device.tap_at(alert)
+    device.expect("拼车详情", meeting_label(meeting), "剩余 0 人")
+    device.back_to_main()
     search(device, with_time=False)
     device.absent(meeting_label(meeting))
     device.restart()
+    device.find(ident=res("nav_rides"))
+    assert not any("申请已确认" in n.get("text", "") for n in device.tree().iter("node"))
     device.mine("我的申请")
     open_ride(device, meeting)
     device.expect("已确认", "剩余 0 人")
