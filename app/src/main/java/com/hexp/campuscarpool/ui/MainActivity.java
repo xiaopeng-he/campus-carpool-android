@@ -22,6 +22,7 @@ import android.widget.Toast;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
+import com.hexp.campuscarpool.domain.CampusMap;
 import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.CommunityRecords.PlaceNote;
@@ -78,6 +79,7 @@ public final class MainActivity extends BaseActivity {
     private RoutePlanning.Endpoint routeOrigin = RoutePlanning.resolve(Catalog.CAMPUS_ID, null, null);
     private RoutePlanning.Endpoint routeDestination = RoutePlanning.resolve(null, null, null);
     private boolean routeQueried;
+    private String previewRouteId;
     private long noteId;
     private PlaceNotesPage notePage;
     private boolean placeCatalogOpen;
@@ -832,8 +834,47 @@ public final class MainActivity extends BaseActivity {
         if (!routeDestination.address().isEmpty()) Ui.caption(content, routeDestination.address());
         Ui.block(content, Ui.button(this, "查询路线", true, view -> {
             routeQueried = true;
+            previewRouteId = null;
             render(false);
         }));
+
+        String mapOriginId = routeOrigin.placeId();
+        String mapDestId = routeDestination.placeId();
+        List<Catalog.Route> queriedRoutes = (routeQueried && mapOriginId != null && mapDestId != null
+                && !mapOriginId.equals(mapDestId))
+                ? Catalog.getRoutes(mapOriginId, mapDestId)
+                : Collections.emptyList();
+        Catalog.Route activeMapRoute = null;
+        if (!queriedRoutes.isEmpty()) {
+            for (Catalog.Route r : queriedRoutes) {
+                if (r.id().equals(previewRouteId)) {
+                    activeMapRoute = r;
+                    break;
+                }
+            }
+            if (activeMapRoute == null) activeMapRoute = queriedRoutes.get(0);
+        }
+        List<CampusMap.MapLeg> mapLegs = activeMapRoute != null
+                ? CampusMap.routeLegs(activeMapRoute)
+                : (mapOriginId != null && mapDestId != null && !mapOriginId.equals(mapDestId)
+                        ? CampusMap.directRideLegs(mapOriginId, mapDestId)
+                        : Collections.emptyList());
+
+        CampusMapView routeMap = new CampusMapView(this);
+        if (!mapLegs.isEmpty()) routeMap.showRoute(mapOriginId, mapDestId, mapLegs, true);
+        else routeMap.showAllPlaces(mapOriginId, mapDestId);
+        routeMap.setOnPlaceSelectedListener(pin -> showMapPinPicker(pin));
+        String mapHint = activeMapRoute != null
+                ? "当前高亮：" + activeMapRoute.name() + "（点下方方案可切换高亮）"
+                : "点击地图上的地标可直接设为出发地或目的地";
+        String dialogTitle = activeMapRoute != null ? activeMapRoute.name() + " · 路线地图" : "丰台校区出行地图";
+        Catalog.Route finalMapRoute = activeMapRoute;
+        Ui.block(content, MapDialogs.createRouteMapCard(
+                this, "出行地图", mapHint, routeMap, 215,
+                () -> MapDialogs.showRouteDialog(this, dialogTitle, mapOriginId, mapDestId, mapLegs, null, null),
+                CampusMap.coordinateOf(mapDestId),
+                mapDestId == null ? null : Catalog.ridePlace(mapDestId).name()));
+
         popularRouteDestinations();
 
         if (!routeQueried) return;
@@ -847,7 +888,7 @@ public final class MainActivity extends BaseActivity {
             Ui.empty(content, "出发地和目的地相同，请重选", "选择两个不同的地点后再查询。");
             return;
         }
-        List<Catalog.Route> routes = Catalog.getRoutes(originId, destinationId);
+        List<Catalog.Route> routes = queriedRoutes;
         if (routes.isEmpty()) {
             Ui.empty(content, "暂无参考方案", "可查询丰台校区与热门目的地之间的往返路线。");
             return;
@@ -859,8 +900,14 @@ public final class MainActivity extends BaseActivity {
             RideRouteLink link = route.carpoolLink();
             LinearLayout card = Ui.column(this);
             Ui.pad(card, 0, 8);
+            boolean shownOnMap = finalMapRoute != null && route.id().equals(finalMapRoute.id());
             LinearLayout title = Inbox.item(card, link == null ? R.drawable.ic_inbox_bus : R.drawable.ic_inbox_rail,
-                    link == null ? Inbox.TEAL : Ui.PRIMARY, route.name(), null, route.minutes() + " 分钟", null);
+                    link == null ? Inbox.TEAL : Ui.PRIMARY,
+                    shownOnMap ? route.name() + " · 地图已高亮" : route.name(),
+                    null, route.minutes() + " 分钟", view -> {
+                        previewRouteId = route.id();
+                        render(false);
+                    });
             title.setMinimumHeight(Ui.dp(this, 40));
             LinearLayout legs = Ui.column(this);
             legs.setPaddingRelative(Ui.dp(this, 64), 0, Ui.dp(this, 16), Ui.dp(this, 8));
@@ -922,11 +969,22 @@ public final class MainActivity extends BaseActivity {
         }
     }
 
+    private void showMapPinPicker(CampusMap.MapPin pin) {
+        Catalog.Place place = Catalog.ridePlace(pin.id());
+        String[] choices = {"设为目的地", "设为出发地"};
+        new AlertDialog.Builder(this)
+                .setTitle(place.name() + "（" + place.area() + "）")
+                .setItems(choices, (dialog, which) -> setRouteEndpoint(place, which == 1))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void setRouteEndpoint(Catalog.Place place, boolean isOrigin) {
         RoutePlanning.Endpoint endpoint = RoutePlanning.resolve(place.id(), null, null);
         if (isOrigin) routeOrigin = endpoint;
         else routeDestination = endpoint;
         routeQueried = false;
+        previewRouteId = null;
         render(false);
     }
 

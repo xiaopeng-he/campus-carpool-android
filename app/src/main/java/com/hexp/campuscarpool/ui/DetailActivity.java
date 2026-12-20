@@ -12,6 +12,7 @@ import android.widget.LinearLayout;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.Session;
+import com.hexp.campuscarpool.domain.CampusMap;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.Catalog.Place;
 import com.hexp.campuscarpool.domain.Catalog.Route;
@@ -49,6 +50,7 @@ public final class DetailActivity extends BaseActivity {
     private String meeting = "";
     private EditText meetingField;
     private LinearLayout routeCards;
+    private CampusMapView routeComparisonMap;
     private LinearLayout groupChoices;
     private LinearLayout capacityChoices;
 
@@ -169,6 +171,16 @@ public final class DetailActivity extends BaseActivity {
         Ui.heading(details, "推荐理由");
         Ui.caption(details, place.description());
         Ui.block(content, details);
+
+        CampusMapView placeMap = new CampusMapView(this);
+        List<CampusMap.MapLeg> direct = CampusMap.directRideLegs(Catalog.CAMPUS_ID, place.id());
+        placeMap.showRoute(Catalog.CAMPUS_ID, place.id(), direct, true);
+        Ui.block(content, MapDialogs.createRouteMapCard(
+                this, "位置地图", "丰台校区 → " + place.name(), placeMap, 190,
+                () -> MapDialogs.showRouteDialog(this, place.name() + " · 位置地图",
+                        Catalog.CAMPUS_ID, place.id(), direct, null, null),
+                CampusMap.coordinateOf(place.id()), place.name()));
+
         footer("比较交通方案", view -> openPlace(ROUTES, place.id()));
     }
 
@@ -197,6 +209,17 @@ public final class DetailActivity extends BaseActivity {
         Ui.space(controls, 10);
         dateField(controls);
         Ui.block(content, controls);
+
+        routeComparisonMap = new CampusMapView(this);
+        String finalOriginId = originId;
+        Ui.block(content, MapDialogs.createRouteMapCard(
+                this, "路线地图预览", "点击下方不同方案可实时切换打车/公交高亮段", routeComparisonMap, 195,
+                () -> {
+                    Route selected = Catalog.route(chosenRoute);
+                    MapDialogs.showRouteDialog(this, selected.name() + " · 路线地图",
+                            finalOriginId, placeId, CampusMap.routeLegs(selected), null, null);
+                },
+                CampusMap.coordinateOf(placeId), place.name()));
 
         routeCards = Ui.column(this);
         Ui.add(content, routeCards, 14);
@@ -244,6 +267,11 @@ public final class DetailActivity extends BaseActivity {
     }
 
     private void drawRoutes(List<Route> routes) {
+        if (routeComparisonMap != null && chosenRoute != null) {
+            Route selectedRoute = Catalog.route(chosenRoute);
+            routeComparisonMap.showRoute(selectedRoute.originId(), selectedRoute.placeId(),
+                    CampusMap.routeLegs(selectedRoute), true);
+        }
         routeCards.removeAllViews();
         Ui.heading(routeCards, "路线方案");
         for (Route route : routes) {
@@ -426,6 +454,20 @@ public final class DetailActivity extends BaseActivity {
         if (ride.groupSize() > 0) Ui.caption(facts, "发起方 " + ride.groupSize() + " 人，占 " + ride.occupiedSeats() + " 座");
         Ui.caption(facts, "招募 " + ride.capacity() + " 人 · 已确认 " + ride.confirmed() + " 人");
         Ui.block(content, facts);
+
+        List<CampusMap.MapLeg> rideLegs = CampusMap.directRideLegs(ride.originId(), ride.placeId());
+        if (!rideLegs.isEmpty()) {
+            CampusMapView rideMap = new CampusMapView(this);
+            rideMap.showRoute(ride.originId(), ride.placeId(), rideLegs, true);
+            String originName = Catalog.ridePlace(ride.originId()).name();
+            String destName = Catalog.ridePlace(ride.placeId()).name();
+            Ui.block(content, MapDialogs.createRouteMapCard(
+                    this, "行程路线图", originName + " → " + destName + " · 集合点：" + ride.meetingPoint(),
+                    rideMap, 185,
+                    () -> MapDialogs.showRouteDialog(this, originName + " → " + destName,
+                            ride.originId(), ride.placeId(), rideLegs, null, null),
+                    CampusMap.coordinateOf(ride.placeId()), destName));
+        }
         String preferences = ride.preferences().summary();
         String rideNote = ride.preferences().note();
         if (!preferences.isEmpty() || !rideNote.isEmpty()) {

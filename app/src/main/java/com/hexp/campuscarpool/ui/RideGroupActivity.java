@@ -21,6 +21,7 @@ import android.widget.TextView;
 
 import com.hexp.campuscarpool.R;
 import com.hexp.campuscarpool.data.SharedCarpoolService;
+import com.hexp.campuscarpool.domain.CampusMap;
 import com.hexp.campuscarpool.domain.CarpoolService;
 import com.hexp.campuscarpool.domain.Catalog;
 import com.hexp.campuscarpool.domain.CommunityRecords.GroupMessage;
@@ -194,6 +195,14 @@ public final class RideGroupActivity extends BaseActivity {
         List<String> names = new ArrayList<>();
         for (String id : group.memberIds()) names.add(session.displayNameFor(id));
         Ui.caption(facts, "群成员  " + String.join("、", names));
+        List<CampusMap.MapLeg> groupLegs = CampusMap.directRideLegs(ride.originId(), ride.placeId());
+        if (!groupLegs.isEmpty()) {
+            String routeTitle = Catalog.ridePlace(ride.originId()).name() + " → "
+                    + Catalog.ridePlace(ride.placeId()).name();
+            Ui.add(facts, Inbox.action(this, "查看行程路线地图", R.drawable.ic_inbox_map,
+                    view -> MapDialogs.showRouteDialog(this, routeTitle,
+                            ride.originId(), ride.placeId(), groupLegs, null, null)), 6);
+        }
         Ui.block(content, facts);
         LinearLayout messages = Ui.column(this);
         messages.setId(R.id.ride_group_messages);
@@ -227,16 +236,75 @@ public final class RideGroupActivity extends BaseActivity {
         }
         if (message.messageType() == MessageType.LOCATION
                 && message.latitude() != null && message.longitude() != null) {
-            Ui.add(card, Ui.text(this, coordinates(message.latitude(), message.longitude()), 15, Ui.PRIMARY, true), 6);
+            CampusMap.GeoPoint sharedPoint = new CampusMap.GeoPoint(message.latitude(), message.longitude());
+            String senderName = session.displayNameFor(message.senderId()) + " 的位置";
+            Ride currentRide = group == null ? null : group.ride();
+            String originId = currentRide == null ? Catalog.CAMPUS_ID : currentRide.originId();
+            String destId = currentRide == null ? null : currentRide.placeId();
+            List<CampusMap.MapLeg> legs = currentRide == null
+                    ? java.util.Collections.emptyList()
+                    : CampusMap.directRideLegs(originId, destId);
+
+            CampusMapView miniMap = new CampusMapView(this);
+            miniMap.setInteractive(false);
+            miniMap.setCompactHud(true);
+            miniMap.setPinOnly(true);
+            miniMap.showSharedPinCard(originId, null, java.util.Collections.emptyList(), sharedPoint, senderName);
+            LinearLayout.LayoutParams mapParams = new LinearLayout.LayoutParams(Ui.dp(this, 224), Ui.dp(this, 136));
+            mapParams.topMargin = Ui.dp(this, 6);
+            card.addView(miniMap, mapParams);
+            Ui.clickable(miniMap, view -> MapDialogs.showRouteDialog(
+                    this, senderName, originId, null, java.util.Collections.emptyList(), sharedPoint, senderName));
+
+            Ui.add(card, Ui.text(this, coordinates(message.latitude(), message.longitude()), 13, Ui.PRIMARY, true), 6);
+            Ui.add(card, Inbox.action(this, "打开大图地图 / 导航", R.drawable.ic_inbox_map,
+                    view -> MapDialogs.showRouteDialog(
+                            this, senderName, originId, null, java.util.Collections.emptyList(), sharedPoint, senderName)), 2);
         }
         if (message.text() != null) Ui.add(card, Ui.text(this, message.text(), 16, Ui.INK, false), 6);
-        LinearLayout.LayoutParams bubble = new LinearLayout.LayoutParams(-2, -2);
         boolean mine = account.equals(message.senderId());
-        bubble.gravity = mine ? android.view.Gravity.END : android.view.Gravity.START;
-        bubble.topMargin = Ui.dp(this, 8);
-        if (mine) bubble.setMarginStart(Ui.dp(this, 28));
-        else bubble.setMarginEnd(Ui.dp(this, 28));
-        parent.addView(card, bubble);
+        LinearLayout row = Ui.row(this);
+        row.setGravity(mine ? (android.view.Gravity.END | android.view.Gravity.TOP)
+                : (android.view.Gravity.START | android.view.Gravity.TOP));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+        rowParams.topMargin = Ui.dp(this, 10);
+        if (mine) rowParams.setMarginStart(Ui.dp(this, 20));
+        else rowParams.setMarginEnd(Ui.dp(this, 20));
+
+        View avatarView = senderAvatar(message.senderId());
+        int avatarSize = Ui.dp(this, 36);
+        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(avatarSize, avatarSize);
+        avatarParams.topMargin = Ui.dp(this, 2);
+
+        LinearLayout.LayoutParams bubbleParams = new LinearLayout.LayoutParams(-2, -2);
+        if (mine) {
+            avatarParams.setMarginStart(Ui.dp(this, 8));
+            row.addView(card, bubbleParams);
+            row.addView(avatarView, avatarParams);
+        } else {
+            avatarParams.setMarginEnd(Ui.dp(this, 8));
+            row.addView(avatarView, avatarParams);
+            row.addView(card, bubbleParams);
+        }
+        parent.addView(row, rowParams);
+    }
+
+    private View senderAvatar(String senderId) {
+        String name = session.displayNameFor(senderId);
+        File file = new File(getFilesDir(), "avatar_" + senderId + ".png");
+        Bitmap custom = file.isFile() ? android.graphics.BitmapFactory.decodeFile(file.getPath()) : null;
+        if (custom != null) {
+            ImageView picture = new ImageView(this);
+            picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            picture.setImageBitmap(custom);
+            picture.setBackground(Ui.shape(this, Ui.BAR, 24, 0));
+            picture.setClipToOutline(true);
+            picture.setContentDescription(name + "的头像");
+            return picture;
+        }
+        TextView badge = Inbox.avatar(this, senderId, name);
+        badge.setTextSize(15);
+        return badge;
     }
 
     private ImageView image(String description) {
@@ -355,9 +423,25 @@ public final class RideGroupActivity extends BaseActivity {
             showImage(thumb, draft, 160, () -> openImage(draft));
             Ui.caption(label, "待发送照片");
         } else {
-            Ui.caption(label, "位置预览");
+            CampusMap.GeoPoint previewPoint = new CampusMap.GeoPoint(location.latitude(), location.longitude());
+            Ride currentRide = group == null ? null : group.ride();
+            String originId = currentRide == null ? Catalog.CAMPUS_ID : currentRide.originId();
+            String destId = currentRide == null ? null : currentRide.placeId();
+            List<CampusMap.MapLeg> legs = currentRide == null
+                    ? java.util.Collections.emptyList()
+                    : CampusMap.directRideLegs(originId, destId);
+            CampusMapView previewMap = new CampusMapView(this);
+            previewMap.setInteractive(false);
+            previewMap.setCompactHud(true);
+            previewMap.setPinOnly(true);
+            previewMap.showSharedPinCard(originId, null, java.util.Collections.emptyList(), previewPoint, "待发送位置");
+            LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 108));
+            mp.bottomMargin = Ui.dp(this, 4);
+            label.addView(previewMap, mp);
+            Ui.clickable(previewMap, v -> MapDialogs.showRouteDialog(
+                    this, "待发送位置预览", originId, null, java.util.Collections.emptyList(), previewPoint, "待发送位置"));
             Ui.add(label, Ui.text(this, coordinates(location.latitude(), location.longitude()),
-                    14, Ui.INK, true), 4);
+                    13, Ui.INK, true), 2);
             if (location.accuracyMeters() != null) Ui.caption(label,
                     String.format(Locale.ROOT, "定位精度约 %.0f 米", location.accuracyMeters()));
         }
@@ -493,6 +577,40 @@ public final class RideGroupActivity extends BaseActivity {
     private void chooseLocation() {
         if (!composing()) return;
         Ui.hideKeyboard(this);
+        new AlertDialog.Builder(this)
+                .setTitle("发送位置地图")
+                .setItems(new String[]{"在离线地图上选集合点（推荐）", "获取系统当前定位"}, (dialog, which) -> {
+                    if (which == 0) pickLocationOnMap();
+                    else requestSystemLocation();
+                })
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
+    private void pickLocationOnMap() {
+        if (!composing()) return;
+        Ride currentRide = group == null ? null : group.ride();
+        String originId = currentRide == null ? Catalog.CAMPUS_ID : currentRide.originId();
+        String destId = currentRide == null ? null : currentRide.placeId();
+        List<CampusMap.MapLeg> legs = currentRide == null
+                ? java.util.Collections.emptyList()
+                : CampusMap.directRideLegs(originId, destId);
+        CampusMap.GeoPoint initial = location != null
+                ? new CampusMap.GeoPoint(location.latitude(), location.longitude())
+                : CampusMap.coordinateOf(originId);
+        MapDialogs.showLocationPickerDialog(this, originId, destId, java.util.Collections.emptyList(), initial, picked -> {
+            if (!composing()) return;
+            location = new RideGroupLocation.Fix(picked.point().latitude(), picked.point().longitude(), null);
+            if (composer.getText().toString().trim().isEmpty() && picked.label() != null && !picked.label().isEmpty()) {
+                composer.setText("集合位置：" + picked.label());
+            }
+            renderAttachment();
+            updateComposer();
+        });
+    }
+
+    private void requestSystemLocation() {
+        if (!composing()) return;
         if (RideGroupLocation.hasPermission(this)) {
             locate();
         } else {
@@ -539,9 +657,25 @@ public final class RideGroupActivity extends BaseActivity {
             return;
         }
         if (draft.messageType() == MessageType.LOCATION) {
-            new AlertDialog.Builder(this).setTitle("确认发送当前位置？")
-                    .setMessage(coordinates(draft.latitude(), draft.longitude())
-                            + (draft.text() == null ? "" : "\n" + draft.text()))
+            LinearLayout confirmBody = Ui.column(this);
+            Ui.pad(confirmBody, 18, 10);
+            CampusMap.GeoPoint confirmPoint = new CampusMap.GeoPoint(draft.latitude(), draft.longitude());
+            Ride currentRide = group == null ? null : group.ride();
+            String originId = currentRide == null ? Catalog.CAMPUS_ID : currentRide.originId();
+            String destId = currentRide == null ? null : currentRide.placeId();
+            List<CampusMap.MapLeg> legs = currentRide == null
+                    ? java.util.Collections.emptyList()
+                    : CampusMap.directRideLegs(originId, destId);
+            CampusMapView confirmMap = new CampusMapView(this);
+            confirmMap.setInteractive(false);
+            confirmMap.setCompactHud(true);
+            confirmMap.setPinOnly(true);
+            confirmMap.showSharedPinCard(originId, null, java.util.Collections.emptyList(), confirmPoint, "即将发送的位置");
+            confirmBody.addView(confirmMap, new LinearLayout.LayoutParams(-1, Ui.dp(this, 168)));
+            Ui.add(confirmBody, Ui.text(this, coordinates(draft.latitude(), draft.longitude()), 13, Ui.PRIMARY, true), 8);
+            if (draft.text() != null) Ui.add(confirmBody, Ui.text(this, draft.text(), 15, Ui.INK, false), 4);
+            new AlertDialog.Builder(this).setTitle("确认发送位置地图？")
+                    .setView(confirmBody)
                     .setNegativeButton("暂不发送", null)
                     .setPositiveButton("确认发送位置", (dialog, which) -> sendDraft(draft)).show();
         } else sendDraft(draft);
